@@ -37,6 +37,8 @@ ml_detector = IsolationForestAnomalyDetector(auto_load=True)
 # Pydantic Data Models
 # -------------------------------------------------------------
 class RequestLogPayload(BaseModel):
+    websiteId: str = "default_web_app"
+    analysisPhase: str = "access_log"
     id: Optional[Any] = Field(None, example=1)
     timestamp: Optional[str] = Field(None, example="2026-10-08T08:00:00.000Z")
     ip: Optional[str] = Field(None, example="127.0.0.1")

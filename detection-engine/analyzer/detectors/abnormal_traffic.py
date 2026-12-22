@@ -37,7 +37,7 @@ class AbnormalTrafficDetector(BaseDetectionRule):
 
         self.threshold = int(cfg.get("threshold", 100))
         self.window_seconds = float(cfg.get("window_seconds", 60))
-        self.history: Dict[str, List[float]] = defaultdict(list)
+        self.history: Dict[tuple, List[float]] = defaultdict(list)
 
     def _parse_timestamp(self, ts_raw: Any) -> float:
         if isinstance(ts_raw, (int, float)):
@@ -62,13 +62,14 @@ class AbnormalTrafficDetector(BaseDetectionRule):
 
         ip = str(log_entry.get("ip") or "127.0.0.1").strip()
         req_time = self._parse_timestamp(log_entry.get("timestamp"))
+        key = (log_entry.get("websiteId", "default_web_app"), log_entry.get("analysisPhase", "access_log"), ip)
 
         current_history = [
-            t for t in self.history[ip]
+            t for t in self.history[key]
             if (req_time - t) <= self.window_seconds
         ]
         current_history.append(req_time)
-        self.history[ip] = current_history
+        self.history[key] = current_history
 
         # If count strictly exceeds or reaches threshold:
         # Prompt says: "> 100 requests / 60 seconds / IP"

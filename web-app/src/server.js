@@ -7,6 +7,10 @@ const routes = require('./routes');
 const app = express();
 const PORT = process.env.WEB_PORT || 3000;
 const HOST = process.env.WEB_HOST || '0.0.0.0';
+const production = process.env.NODE_ENV === 'production';
+app.disable('x-powered-by');
+if (process.env.TRUST_EDGE_PROXY === 'true') app.set('trust proxy', 1);
+app.get('/healthz', (req, res) => res.sendStatus(204));
 
 // Body & Cookie parsing middleware with size limits
 app.use(express.json({ limit: '1mb' }));
@@ -26,26 +30,29 @@ app.use((req, res, next) => {
 // Serve static assets from public/
 app.use(express.static(path.join(__dirname, '../public')));
 
-// CORS Middleware (allow credentials with specific origins from Dashboard port 5173)
-const allowedOrigins = [
-  'http://localhost:5173',
-  'http://127.0.0.1:5173',
-  'http://localhost:3000',
-  'http://127.0.0.1:3000'
-];
+// Production dashboard uses one HTTPS origin for session cookies, API and SSE.
+const uiOrigin = process.env.WEB_APP_PUBLIC_URL;
+const developmentOrigins = new Set([
+  'http://localhost:5173', 'http://127.0.0.1:5173',
+  'http://localhost:3000', 'http://127.0.0.1:3000'
+]);
 
 app.use((req, res, next) => {
-  const origin = req.headers.origin;
-  if (origin && (allowedOrigins.includes(origin) || origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:'))) {
-    res.header('Access-Control-Allow-Origin', origin);
-    res.header('Access-Control-Allow-Credentials', 'true');
-  } else {
-    res.header('Access-Control-Allow-Origin', '*');
+  const origin = req.get('Origin');
+  const readOnly = ['GET', 'HEAD', 'OPTIONS'].includes(req.method);
+  if (production && !readOnly && (
+    (origin && origin !== uiOrigin) ||
+    (req.cookies.secguard_session && req.get('Sec-Fetch-Site') && req.get('Sec-Fetch-Site') !== 'same-origin')
+  )) {
+    return res.sendStatus(403);
   }
-  res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS');
-  res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, X-API-Key, X-Admin-Key, X-Gateway-Secret, X-Agent-Secret, X-Agent-Signature, X-Agent-Timestamp, X-Website-Id');
-  if (req.method === 'OPTIONS') {
-    return res.sendStatus(200);
+  if (!production && developmentOrigins.has(origin)) {
+    res.vary('Origin');
+    res.set('Access-Control-Allow-Origin', origin);
+    res.set('Access-Control-Allow-Credentials', 'true');
+    res.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS');
+    res.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-API-Key, X-Admin-Key');
+    if (req.method === 'OPTIONS') return res.sendStatus(204);
   }
   next();
 });

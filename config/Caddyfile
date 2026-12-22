@@ -1,0 +1,40 @@
+{
+	admin off
+	auto_https disable_redirects
+}
+
+{$DASHBOARD_HOST:localhost} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "same-origin"
+		Content-Security-Policy "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+		-Server
+	}
+
+	handle /api/monitoring/decision {
+		respond 404
+	}
+	handle /api/* {
+		reverse_proxy web-app:3000 {
+			header_up X-Forwarded-For {remote_host}
+			header_up -X-Gateway-Secret
+		}
+	}
+	handle {
+		reverse_proxy dashboard:80
+	}
+}
+
+{$GATEWAY_PUBLIC_HOST:gateway.localhost} {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	reverse_proxy gateway:8080 {
+		header_up X-Forwarded-For {remote_host}
+		header_up -X-Gateway-Secret
+	}
+}

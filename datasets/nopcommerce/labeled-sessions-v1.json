@@ -1,0 +1,197 @@
+{
+  "href": "/build-your-own-computer",
+  "steps": "A string is a search term; null is a product view.",
+  "labels": {
+    "browsing": "Varied catalog terms in an ordinary browse.",
+    "comparison": "Intentional manual keyword refinement and comparison before opening a product; some sessions have a repeat.",
+    "repetitive": "A fixed script repeats one term or cycles through a fixed pair; every action is a normal catalog GET."
+  },
+  "traces": [
+    {
+      "id": "x1",
+      "label": "benign",
+      "scenario": "browsing",
+      "steps": [
+        "computer",
+        null
+      ]
+    },
+    {
+      "id": "x2",
+      "label": "anomaly",
+      "scenario": "repetitive",
+      "steps": [
+        "keyboard",
+        "keyboard",
+        "keyboard",
+        "keyboard",
+        null
+      ]
+    },
+    {
+      "id": "x3",
+      "label": "benign",
+      "scenario": "comparison",
+      "steps": [
+        "computer",
+        "desktop",
+        "gaming desktop",
+        "build computer",
+        null
+      ]
+    },
+    {
+      "id": "x4",
+      "label": "anomaly",
+      "scenario": "repetitive",
+      "steps": [
+        "computer",
+        null,
+        "computer",
+        null,
+        "computer",
+        null
+      ]
+    },
+    {
+      "id": "x5",
+      "label": "benign",
+      "scenario": "browsing",
+      "steps": [
+        "desktop",
+        "computer",
+        null
+      ]
+    },
+    {
+      "id": "x6",
+      "label": "anomaly",
+      "scenario": "repetitive",
+      "steps": [
+        "monitor",
+        "screen",
+        "monitor",
+        "screen",
+        "monitor",
+        null
+      ]
+    },
+    {
+      "id": "x7",
+      "label": "benign",
+      "scenario": "comparison",
+      "steps": [
+        "desktop",
+        "desktop computer",
+        "desktop",
+        null
+      ]
+    },
+    {
+      "id": "x8",
+      "label": "anomaly",
+      "scenario": "repetitive",
+      "steps": [
+        "camera",
+        "camera",
+        "camera",
+        "camera",
+        "camera",
+        null
+      ]
+    },
+    {
+      "id": "y1",
+      "label": "anomaly",
+      "scenario": "repetitive",
+      "steps": [
+        "desktop",
+        "computer",
+        "desktop",
+        "computer",
+        null
+      ]
+    },
+    {
+      "id": "y2",
+      "label": "benign",
+      "scenario": "browsing",
+      "steps": [
+        "gaming desktop",
+        null,
+        "keyboard",
+        null
+      ]
+    },
+    {
+      "id": "y3",
+      "label": "anomaly",
+      "scenario": "repetitive",
+      "steps": [
+        "book",
+        "book",
+        "book",
+        null
+      ]
+    },
+    {
+      "id": "y4",
+      "label": "benign",
+      "scenario": "comparison",
+      "steps": [
+        "computer",
+        "desktop pc",
+        "build computer",
+        "custom pc",
+        "gaming desktop",
+        null
+      ]
+    },
+    {
+      "id": "y5",
+      "label": "anomaly",
+      "scenario": "repetitive",
+      "steps": [
+        "laptop",
+        "notebook",
+        "laptop",
+        "notebook",
+        null
+      ]
+    },
+    {
+      "id": "y6",
+      "label": "benign",
+      "scenario": "browsing",
+      "steps": [
+        "electronics",
+        "computer",
+        null
+      ]
+    },
+    {
+      "id": "y7",
+      "label": "anomaly",
+      "scenario": "repetitive",
+      "steps": [
+        "computer",
+        null,
+        "computer",
+        "computer",
+        "computer",
+        null
+      ]
+    },
+    {
+      "id": "y8",
+      "label": "benign",
+      "scenario": "comparison",
+      "steps": [
+        "pc",
+        "desktop pc",
+        "office pc",
+        null
+      ]
+    }
+  ]
+}

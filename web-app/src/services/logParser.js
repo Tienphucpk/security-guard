@@ -94,6 +94,7 @@ function parseIngestionLogs(rawInput, websiteId, options = {}) {
         const entry = {
           websiteId,
           timestamp,
+          requestId: typeof item.request_id === 'string' ? item.request_id.slice(0, 128) : null,
           ip: normalizeIp(rawIp),
           method,
           url: redactUrl(rawUrl),
@@ -145,6 +146,7 @@ function parseIngestionLogs(rawInput, websiteId, options = {}) {
           const entry = {
             websiteId,
             timestamp,
+            requestId: typeof item.request_id === 'string' ? item.request_id.slice(0, 128) : null,
             ip: normalizeIp(rawIp),
             method,
             url: redactUrl(rawUrl),

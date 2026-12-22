@@ -15,7 +15,7 @@ export default function App() {
     detectionEngine: 'Online',
     database: 'Online',
     mlEngine: 'Shadow (v1.0.0)',
-    gateway: 'Online (:8080)'
+    gateway: 'Online'
   });
 
   const [stats, setStats] = useState({
@@ -42,6 +42,7 @@ export default function App() {
 
   // Filters & Pagination State
   const [filters, setFilters] = useState({
+    type: '',
     status: '',
     severity: '',
     sort: 'newest',
@@ -68,7 +69,7 @@ export default function App() {
   // Fetch available registered websites for filter dropdown
   const fetchWebsitesList = useCallback(async () => {
     try {
-      const res = await fetch('http://localhost:3000/api/websites', { credentials: 'include' });
+      const res = await fetch('/api/websites', { credentials: 'include' });
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.websites)) {
@@ -83,7 +84,7 @@ export default function App() {
     fetchWebsitesList();
     const verifyAuth = async () => {
       try {
-        const res = await fetch('http://localhost:3000/api/auth/me', {
+        const res = await fetch('/api/auth/me', {
           credentials: 'include'
         });
         if (res.ok) {
@@ -107,7 +108,7 @@ export default function App() {
 
   const handleLogout = async () => {
     try {
-      await fetch('http://localhost:3000/api/auth/logout', {
+      await fetch('/api/auth/logout', {
         method: 'POST',
         credentials: 'include'
       });
@@ -130,6 +131,7 @@ export default function App() {
       params.append('limit', limit);
       if (currentFilters.status) params.append('status', currentFilters.status);
       if (currentFilters.severity) params.append('severity', currentFilters.severity);
+      if (currentFilters.type) params.append('type', currentFilters.type);
       if (currentFilters.websiteId) params.append('websiteId', currentFilters.websiteId);
       if (currentFilters.sort) params.append('sort', currentFilters.sort);
       if (currentFilters.search) {
@@ -139,7 +141,7 @@ export default function App() {
         }
       }
 
-      const res = await fetch(`http://localhost:3000/api/alerts?${params.toString()}`);
+      const res = await fetch(`/api/alerts?${params.toString()}`);
       if (res.ok) {
         const data = await res.json();
         if (data && Array.isArray(data.alerts)) {
@@ -158,8 +160,8 @@ export default function App() {
     try {
       const siteParam = filters.websiteId ? `?website_id=${encodeURIComponent(filters.websiteId)}` : '';
       const [statsRes, alertStatsRes] = await Promise.all([
-        fetch(`http://localhost:3000/api/logs/stats${siteParam}`).catch(() => null),
-        fetch(`http://localhost:3000/api/alerts/stats${siteParam}`).catch(() => null)
+        fetch(`/api/logs/stats${siteParam}`).catch(() => null),
+        fetch(`/api/alerts/stats${siteParam}`).catch(() => null)
       ]);
 
       if (statsRes && statsRes.ok) {
@@ -203,7 +205,7 @@ export default function App() {
   const fetchHealthAndLogs = useCallback(async () => {
     // 1. Web App & DB Health
     try {
-      const webRes = await fetch('http://localhost:3000/api/health');
+      const webRes = await fetch('/api/health');
       if (webRes.ok) {
         const webData = await webRes.json();
         setSystemStatus((prev) => ({
@@ -220,7 +222,7 @@ export default function App() {
 
     // 2. Detection Engine Health & ML Status
     try {
-      const engineRes = await fetch('http://localhost:5000/health');
+      const engineRes = await fetch('/api/services/engine');
       if (engineRes.ok) {
         const engineData = await engineRes.json();
         const mode = (engineData.ml_mode || 'shadow').toUpperCase();
@@ -240,7 +242,7 @@ export default function App() {
     // 3. Recent 5 HTTP Request Logs
     try {
       const siteParam = filters.websiteId ? `&website_id=${encodeURIComponent(filters.websiteId)}` : '';
-      const logsRes = await fetch(`http://localhost:3000/api/logs?limit=5${siteParam}`);
+      const logsRes = await fetch(`/api/logs?limit=5${siteParam}`);
       if (logsRes.ok) {
         const logsData = await logsRes.json();
         if (logsData && Array.isArray(logsData.logs)) {
@@ -253,9 +255,9 @@ export default function App() {
 
     // 4. Phase 10: Monitoring Gateway Health Check
     try {
-      const gwRes = await fetch('http://localhost:8080/health');
+      const gwRes = await fetch('/api/services/gateway');
       if (gwRes.ok) {
-        setSystemStatus((prev) => ({ ...prev, gateway: 'Online (:8080)' }));
+        setSystemStatus((prev) => ({ ...prev, gateway: 'Online' }));
       } else {
         setSystemStatus((prev) => ({ ...prev, gateway: 'Offline' }));
       }
@@ -268,6 +270,7 @@ export default function App() {
 
   // Initial Data Fetch & Periodic Background Polling
   useEffect(() => {
+    if (!currentUser) return;
     fetchHealthAndLogs();
     fetchStats();
     fetchAlerts(page, filters);
@@ -282,13 +285,14 @@ export default function App() {
     }, 3000);
 
     return () => clearInterval(healthInterval);
-  }, [fetchHealthAndLogs, fetchStats, fetchAlerts, page, filters, sseConnected]);
+  }, [currentUser, fetchHealthAndLogs, fetchStats, fetchAlerts, page, filters, sseConnected]);
 
   // Setup Server-Sent Events (SSE) Stream
   useEffect(() => {
+    if (!currentUser) return;
     let es;
     try {
-      es = new EventSource('http://localhost:3000/api/alerts/stream');
+      es = new EventSource('/api/alerts/stream');
       eventSourceRef.current = es;
 
       es.addEventListener('connected', () => {
@@ -334,8 +338,10 @@ export default function App() {
       if (es) {
         es.close();
       }
+      eventSourceRef.current = null;
+      setSseConnected(false);
     };
-  }, [fetchAlerts, fetchStats, page, filters]);
+  }, [currentUser, fetchAlerts, fetchStats, page, filters]);
 
   // Auto-dismiss live toast after 6 seconds
   useEffect(() => {
@@ -350,7 +356,7 @@ export default function App() {
     setActionLoadingId(alertId);
     setActionMessage(null);
     try {
-      const res = await fetch(`http://localhost:3000/api/alerts/${alertId}/acknowledge`, {
+      const res = await fetch(`/api/alerts/${alertId}/acknowledge`, {
         method: 'PATCH',
         headers: getAuthHeaders(),
         credentials: 'include'
@@ -386,7 +392,7 @@ export default function App() {
     setActionLoadingId(alertId);
     setActionMessage(null);
     try {
-      const res = await fetch(`http://localhost:3000/api/alerts/${alertId}/resolve`, {
+      const res = await fetch(`/api/alerts/${alertId}/resolve`, {
         method: 'PATCH',
         headers: getAuthHeaders(),
         credentials: 'include'
@@ -421,7 +427,7 @@ export default function App() {
     setActionLoadingId(alertId);
     setActionMessage(null);
     try {
-      const res = await fetch(`http://localhost:3000/api/alerts/${alertId}/status`, {
+      const res = await fetch(`/api/alerts/${alertId}/status`, {
         method: 'PATCH',
         headers: getAuthHeaders(),
         credentials: 'include',
@@ -458,7 +464,7 @@ export default function App() {
     setModalLoading(true);
     setSelectedAlert(alert);
     try {
-      const res = await fetch(`http://localhost:3000/api/alerts/${alert.id}`);
+      const res = await fetch(`/api/alerts/${alert.id}`);
       if (res.ok) {
         const data = await res.json();
         if (data && data.alert) {
@@ -698,7 +704,7 @@ export default function App() {
             <span className="status-name">Monitoring Gateway</span>
             <span className={`status-pill ${systemStatus.gateway && systemStatus.gateway.includes('Online') ? 'status-online' : 'status-degraded'}`}>
               <span className={`status-dot ${!systemStatus.gateway || !systemStatus.gateway.includes('Online') ? 'status-dot-warning' : ''}`}></span>
-              {systemStatus.gateway || 'Online (:8080)'}
+              {systemStatus.gateway || 'Online'}
             </span>
           </div>
         </div>
@@ -949,6 +955,16 @@ export default function App() {
             </select>
           </div>
 
+          <label className="filter-group">
+            <span className="filter-label">Nhóm phát hiện</span>
+            <select className="filter-control" value={filters.type} onChange={e => handleFilterChange('type', e.target.value)}>
+              <option value="">Tất cả nhóm</option>
+              <option value="BRUTE_FORCE">Brute Force</option>
+              <option value="SQL_INJECTION">SQL Injection</option>
+              <option value="XSS">XSS</option>
+              <option value="ABNORMAL_TRAFFIC">Tần suất request bất thường</option>
+            </select>
+          </label>
           <div className="filter-group">
             <label className="filter-label">Website</label>
             <select
@@ -1318,6 +1334,10 @@ export default function App() {
                   </div>
                   <div className="detail-block" style={{ fontSize: '0.82rem', color: '#cbd5e1' }}>
                     <p><strong>Log ID:</strong> #{selectedAlert.requestLog.id}</p>
+                    {selectedAlert.requestLog.requestId && <p><strong>Request ID:</strong> <code>{selectedAlert.requestLog.requestId}</code></p>}
+                    {selectedAlert.details?.detections?.map((hit, index) => (
+                      <p key={index}><strong>{hit.rule_id || hit.type}</strong> · {hit.severity} · {hit.score}/100 · {hit.reason}</p>
+                    ))}
                     <p><strong>HTTP Status:</strong> {selectedAlert.requestLog.statusCode || selectedAlert.requestLog.status_code}</p>
                     <p><strong>User Agent:</strong> {selectedAlert.requestLog.userAgent || selectedAlert.requestLog.user_agent || 'N/A'}</p>
                     <p><strong>Độ trễ phản hồi:</strong> {selectedAlert.requestLog.responseTime || selectedAlert.requestLog.response_time_ms}ms</p>

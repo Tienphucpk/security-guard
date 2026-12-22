@@ -10,18 +10,43 @@ const {
   requireAlertAuth,
   validateAlertIdParam
 } = require('../middleware/auth.middleware');
-const { requireAgentAuth } = require('../middleware/agentAuth.middleware');
+const { isGatewaySecret, requireAgentAuth } = require('../middleware/agentAuth.middleware');
+
+const requireMonitoringRead = requireRole(['ADMIN', 'ANALYST', 'OPERATOR', 'VIEWER']);
 
 // Health and monitoring
-router.get('/health', apiController.health);
+router.get('/health', requireMonitoringRead, apiController.health);
+router.get('/ui-config', requireMonitoringRead, (req, res) => {
+  res.json({ gatewayUrl: process.env.GATEWAY_PUBLIC_URL || 'http://localhost:8080' });
+});
+
+function serviceHealth(origin) {
+  return async (req, res) => {
+    try {
+      const response = await fetch(new URL('/health', origin), {
+        redirect: 'error',
+        signal: AbortSignal.timeout(2000)
+      });
+      if (!response.ok) return res.sendStatus(503);
+      const health = await response.json();
+      return res.json({ ml_mode: health.ml_mode, ml_model_version: health.ml_model_version });
+    } catch {
+      return res.sendStatus(503);
+    }
+  };
+}
+router.get('/services/engine', requireMonitoringRead,
+  serviceHealth(process.env.DETECTION_ENGINE_URL || 'http://127.0.0.1:5000'));
+router.get('/services/gateway', requireMonitoringRead,
+  serviceHealth(process.env.GATEWAY_URL || 'http://127.0.0.1:8080'));
 
 // Request Logs APIs
-router.get('/logs/stats', apiController.getStats);
-router.get('/logs', apiController.getRecentLogs);
+router.get('/logs/stats', requireMonitoringRead, apiController.getStats);
+router.get('/logs', requireMonitoringRead, apiController.getRecentLogs);
 
 // Security Alerts APIs (Phase 3 & Phase 4)
-router.get('/alerts/stats', apiController.getAlertStats);
-router.get('/alerts/stream', apiController.streamAlerts);
+router.get('/alerts/stats', requireMonitoringRead, apiController.getAlertStats);
+router.get('/alerts/stream', requireMonitoringRead, apiController.streamAlerts);
 
 // Protected Alert Mutation Routes (Phase 9 Authentication & RBAC)
 // Allowed: ADMIN role (session) or admin/operator API keys; Denied: ANALYST role (403), unauthenticated (401)
@@ -29,8 +54,8 @@ router.patch('/alerts/:id/acknowledge', validateAlertIdParam, requireAlertAuth([
 router.patch('/alerts/:id/resolve', validateAlertIdParam, requireAlertAuth(['admin', 'operator', 'ADMIN']), apiController.resolveAlert);
 router.patch('/alerts/:id/status', validateAlertIdParam, requireAlertAuth(['admin', 'operator', 'ADMIN']), apiController.updateAlertStatus);
 
-router.get('/alerts/:id', apiController.getAlertById);
-router.get('/alerts', apiController.getAlerts);
+router.get('/alerts/:id', requireMonitoringRead, apiController.getAlertById);
+router.get('/alerts', requireMonitoringRead, apiController.getAlerts);
 
 // ==============================================================================
 // Phase 9: Authentication & Session APIs
@@ -59,8 +84,7 @@ router.post('/ingest/logs', requireAgentAuth, monitoringController.ingestLogs);
 // Flexible auth: allows either ADMIN/ANALYST session cookie OR Gateway core secret
 const requireUserOrGatewayAuth = (req, res, next) => {
   const gwSecret = req.headers['x-gateway-secret'];
-  const defaultSecret = process.env.GATEWAY_SHARED_SECRET || 'secguard_gateway_internal_secret_2026';
-  if (gwSecret && gwSecret === defaultSecret) {
+  if (isGatewaySecret(gwSecret)) {
     return next();
   }
   return requireAuth(req, res, () => {

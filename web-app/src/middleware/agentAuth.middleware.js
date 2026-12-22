@@ -8,7 +8,14 @@ const {
   MAX_TIMESTAMP_SKEW_SEC 
 } = require('../services/agentAuthService');
 
-const DEFAULT_GATEWAY_SECRET = process.env.GATEWAY_SHARED_SECRET || 'secguard_gateway_internal_secret_2026';
+const { readSecret } = require('../utils/readSecret');
+const GATEWAY_SECRET = readSecret('GATEWAY_SHARED_SECRET');
+if (process.env.NODE_ENV === 'production' && (!GATEWAY_SECRET || GATEWAY_SECRET.length < 32)) {
+  throw new Error('Configure a GATEWAY_SHARED_SECRET of at least 32 characters');
+}
+function isGatewaySecret(candidate) {
+  return Boolean(GATEWAY_SECRET && safeCompare(candidate, GATEWAY_SECRET));
+}
 
 /**
  * Middleware: Validates that the request comes from an authorized Monitoring Gateway or Application Agent
@@ -28,7 +35,7 @@ async function requireAgentAuth(req, res, next) {
   const candidateSecret = gatewaySecret || agentSecret || bearerSecret;
 
   // 1. Check system default Gateway Secret
-  if (candidateSecret && safeCompare(candidateSecret, DEFAULT_GATEWAY_SECRET)) {
+  if (isGatewaySecret(candidateSecret)) {
     req.agent = { type: 'GATEWAY_CORE', id: 'system_gateway' };
     return next();
   }
@@ -145,5 +152,5 @@ async function requireAgentAuth(req, res, next) {
 
 module.exports = {
   requireAgentAuth,
-  DEFAULT_GATEWAY_SECRET
+  isGatewaySecret
 };

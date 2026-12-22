@@ -75,8 +75,16 @@ class MonitoringController {
       });
     }
 
+    const sessionId = req.agent?.type === 'GATEWAY_CORE' && targetWebsiteId === 'nopcommerce_benchmark' &&
+      typeof req.body?.session_id === 'string' && /^[a-f0-9]{64}$/.test(req.body.session_id)
+      ? req.body.session_id : null;
     try {
       const decision = await policyEngine.evaluateDecision({
+        sessionId,
+        operationType: sessionId && req.body.operation_type === 'search' ? 'search' : null,
+        catalogKeywordId: sessionId && req.body.operation_type === 'search' &&
+          typeof req.body.catalog_keyword_id === 'string' && /^[a-f0-9]{64}$/.test(req.body.catalog_keyword_id)
+          ? req.body.catalog_keyword_id : null,
         websiteId: targetWebsiteId,
         requestId: requestId || request_id,
         ip: ip || req.ip || '127.0.0.1',
@@ -173,11 +181,12 @@ class MonitoringController {
     const statusCode = parseInt(body.status_code || body.statusCode || 200, 10);
     const responseTime = parseFloat(body.response_time_ms || body.responseTime || 0);
     const userAgent = String(body.user_agent || body.userAgent || 'unknown').slice(0, 500);
-    const isBlocked = Boolean(body.blocked || statusCode === 403);
+    const isBlocked = body.blocked === true;
     const blockReason = body.block_reason || body.reason || null;
 
     // 1. Insert into PostgreSQL request_logs with website attribution
     const logEntry = {
+      requestId: typeof body.request_id === 'string' ? body.request_id.slice(0, 128) : null,
       timestamp: body.timestamp || new Date().toISOString(),
       ip: sourceIp,
       method: method.toUpperCase(),
@@ -198,11 +207,60 @@ class MonitoringController {
       console.warn('[INGEST DB WARN]', err.message);
     }
 
+    if (req.agent?.type === 'GATEWAY_CORE' && website.websiteId === 'nopcommerce_benchmark' &&
+        body.operation_type === 'product_view' && statusCode === 200 &&
+        typeof body.session_id === 'string' && /^[a-f0-9]{64}$/.test(body.session_id) &&
+        typeof body.request_id === 'string' && website.monitoringMode === 'MONITOR_ONLY') {
+      try {
+        const productId = typeof body.catalog_product_id === 'string' && /^[a-f0-9]{64}$/.test(body.catalog_product_id)
+          ? body.catalog_product_id : null;
+        await db.recordCatalogProductView(website.websiteId, body.session_id, body.request_id, logId, productId);
+      } catch (error) {
+        console.warn('[SESSION EVIDENCE]', error.message);
+      }
+    }
+
     // 2. Update website telemetry and health status in background
+    const nativeDvwaEvent = website.websiteId === 'dvwa_kali_lab' && logId && logEntry.requestId &&
+      req.agent?.type === 'GATEWAY_CORE' && /^\/vulnerabilities\/brute(?:\/index\.php|\/)?$/.test(safeUrl);
+    if (nativeDvwaEvent && (body.dvwa_fifth_failure === true && !isBlocked ||
+        isBlocked && typeof body.dvwa_trigger_id === 'string' && /^gw-[\w-]{1,100}$/.test(body.dvwa_trigger_id))) {
+      const trigger = isBlocked ? body.dvwa_trigger_id : logEntry.requestId;
+      const reason = isBlocked ? blockReason : 'DVWA High xác nhận 5 lần xác thực thất bại từ cùng nguồn trong 5 phút.';
+      const event = { triggerRequestId: trigger, failureCount: 5, windowSeconds: 300,
+        ruleDetections: [{ type: 'BRUTE_FORCE', ruleId: 'RULE-BF-001', severity: 'HIGH', score: 70, reason }] };
+      if (isBlocked) {
+        await db.insertDetectionEvidence({ ...logEntry, requestLogId: logId, ruleMatches: ['RULE-BF-001'],
+          ruleSeverity: 'HIGH', riskScore: 70, decision: 'BLOCK', decisionReason: reason, evidence: event });
+        await db.insertEnforcementAudit({ websiteId: website.websiteId, requestId: logEntry.requestId,
+          action: 'BLOCKED', reason, clientIp: sourceIp, targetPath: safeUrl, matchedRule: 'RULE-BF-001' });
+      } else {
+        await db.attachDvwaFailure(logEntry.requestId, logId, reason, event);
+        const alert = { websiteId: website.websiteId, requestLogId: logId, sourceIp,
+          targetUrl: safeUrl, method: logEntry.method, description: reason, alertType: 'BRUTE_FORCE',
+          severity: 'HIGH', riskScore: 70, details: { requestId: trigger, statusCode, ...event } };
+        const saved = await db.insertSecurityAlert(alert);
+        if (saved.success) alertStream.broadcast('alert_created', { ...alert, id: saved.id });
+      }
+    }
     db.updateWebsiteLastEvent(website.websiteId).catch(() => {});
     db.updateWebsiteHealth(website.websiteId, 'HEALTHY', 'Active agent telemetry received').catch(() => {});
 
     // 3. Forward to Detection Pipeline if request was forwarded (not blocked)
+    if (isBlocked && logId && logEntry.requestId && req.agent?.type === 'GATEWAY_CORE' &&
+        ['juice_kali_lab', 'dvwa_kali_lab'].includes(website.websiteId)) {
+      const [proof] = await db.getRecentDetectionEvidence({ websiteId: website.websiteId,
+        requestId: logEntry.requestId, decision: 'BLOCK', limit: 1 });
+      if (proof) {
+        const alert = { timestamp: logEntry.timestamp, websiteId: website.websiteId,
+          requestLogId: logId, alertType: proof.evidence?.ruleDetections?.[0]?.type || 'GATEWAY_BLOCK',
+          method: logEntry.method, sourceIp, targetUrl: safeUrl, severity: proof.ruleSeverity,
+          riskScore: proof.riskScore, description: proof.decisionReason,
+          details: { requestId: logEntry.requestId, rules: proof.ruleMatches, statusCode } };
+        const saved = await db.insertSecurityAlert(alert);
+        if (saved.success) alertStream.broadcast('alert_created', { ...alert, id: saved.id });
+      }
+    }
     if (!isBlocked) {
       detectionClient.forwardLog({
         ...logEntry,
@@ -274,9 +332,10 @@ class MonitoringController {
     for (const entry of parsedResult.entries) {
       try {
         const dbRes = await db.insertRequestLog(entry);
+        if (!dbRes?.success) continue;
         insertedCount++;
-        // Asynchronously forward to python detection engine
-        detectionClient.forwardLog({
+        // Preserve the order of observations within each imported batch.
+        await detectionClient.forwardLog({
           ...entry,
           id: dbRes?.id,
           websiteId: website.websiteId
@@ -607,12 +666,22 @@ class MonitoringController {
    * GET /api/monitoring/evidence
    */
   async listEvidence(req, res) {
-    const { websiteId, decision, limit } = req.query;
+    const { websiteId, decision, limit, flow, sessionId, requestId } = req.query;
+    if (requestId !== undefined && (typeof requestId !== 'string' || requestId.length > 128)) {
+      return res.status(400).json({ status: 'error', message: 'Invalid request ID' });
+    }
+    const catalogFlow = flow === 'nopcommerce';
+    if (sessionId !== undefined && (!catalogFlow || typeof sessionId !== 'string' || !/^[a-f0-9]{64}$/.test(sessionId))) {
+      return res.status(400).json({ status: 'error', message: 'Invalid catalog session ID' });
+    }
     try {
       const records = await db.getRecentDetectionEvidence({
         limit: parseInt(limit, 10) || 50,
-        websiteId: websiteId || null,
-        decision: decision || null
+        websiteId: catalogFlow ? 'nopcommerce_benchmark' : websiteId || null,
+        decision: decision || null,
+        catalogFlow,
+        requestId,
+        sessionId
       });
       return res.status(200).json({ status: 'success', count: records.length, evidence: records });
     } catch (err) {

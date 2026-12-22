@@ -2,10 +2,10 @@ const crypto = require('crypto');
 const db = require('../services/database');
 
 // Static API keys for lab demonstrations and CLI tools
-const ADMIN_API_KEY = process.env.ALERT_ADMIN_KEY || 'secguard_admin_key_2026_demo';
-const OPERATOR_API_KEY = process.env.ALERT_OPERATOR_KEY || 'secguard_operator_key_2026_demo';
-const VIEWER_API_KEY = process.env.ALERT_VIEWER_KEY || 'secguard_viewer_key_2026_demo';
-const AUTH_SECRET_KEY = process.env.AUTH_SECRET_KEY || 'secguard_auth_signing_secret_2026';
+const ADMIN_API_KEY = process.env.ALERT_ADMIN_KEY || undefined;
+const OPERATOR_API_KEY = process.env.ALERT_OPERATOR_KEY || undefined;
+const VIEWER_API_KEY = process.env.ALERT_VIEWER_KEY || undefined;
+const AUTH_SECRET_KEY = process.env.AUTH_SECRET_KEY || undefined;
 
 /**
  * Creates a cryptographic HMAC-SHA256 signature
@@ -38,19 +38,19 @@ function verifyCredentials(token) {
   const cleanToken = token.trim();
 
   // 1. Check static configured API Keys
-  if (cleanToken === ADMIN_API_KEY) {
+  if (ADMIN_API_KEY && cleanToken === ADMIN_API_KEY) {
     return { valid: true, role: 'admin' };
   }
-  if (cleanToken === OPERATOR_API_KEY) {
+  if (OPERATOR_API_KEY && cleanToken === OPERATOR_API_KEY) {
     return { valid: true, role: 'operator' };
   }
-  if (cleanToken === VIEWER_API_KEY) {
+  if (VIEWER_API_KEY && cleanToken === VIEWER_API_KEY) {
     return { valid: true, role: 'viewer' };
   }
 
   // 2. Check signed HMAC session tokens: role.expiresAt.signature
   const parts = cleanToken.split('.');
-  if (parts.length === 3) {
+  if (AUTH_SECRET_KEY && parts.length === 3) {
     const [role, expiresAtStr, receivedSig] = parts;
     const expiresAt = parseInt(expiresAtStr, 10);
 

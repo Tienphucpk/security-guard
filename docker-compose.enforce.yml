@@ -1,0 +1,63 @@
+# Layer after docker-compose.yml and docker-compose.nopcommerce.yml.
+services:
+  lab-edge:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "${KALI_LAB_IP:?Set KALI_LAB_IP to the Windows host-only adapter IPv4}:443:443/tcp"
+    volumes:
+      - ./config/Caddyfile.enforce:/etc/caddy/Caddyfile:ro
+      - lab_caddy_data:/data
+    networks: [lab_edge]
+    depends_on: [gateway]
+
+  enforce-site:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    volumes:
+      - ./config/Caddyfile.enforce-origin:/etc/caddy/Caddyfile:ro
+      - ./demo-sites/enforce:/srv:ro
+    networks: [lab_origin]
+
+  gateway:
+    networks: [lab_edge, lab_origin, juice_origin, dvwa_origin]
+    depends_on:
+      enforce-register:
+        condition: service_completed_successfully
+      enforce-site:
+        condition: service_started
+
+  web-app:
+    environment:
+      ENABLE_ENFORCE_LAB_FIXTURE: "true"
+
+  enforce-register:
+    image: postgres:16-alpine
+    environment:
+      PGHOST: database
+      PGUSER: ${DATABASE_APP_USER:-security_guard_app}
+      PGDATABASE: ${DATABASE_NAME:-security_guard}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        export PGPASSWORD="$$(cat /run/secrets/database_app_password)"
+        exec psql -X -v ON_ERROR_STOP=1 --single-transaction -f /register.sql
+    volumes:
+      - ./database/register-enforce.sql:/register.sql:ro
+    secrets: [database_app_password]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [data]
+
+networks:
+  lab_edge:
+  lab_origin:
+    internal: true
+  juice_origin:
+    internal: true
+  dvwa_origin:
+    internal: true
+
+volumes:
+  lab_caddy_data:

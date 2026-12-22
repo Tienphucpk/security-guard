@@ -1,12 +1,26 @@
 # SECURITY GUARD
-> **Nghiên cứu và xây dựng hệ thống phát hiện hành vi bất thường trên Website**  
-> Đồ án môn học: **Bảo mật và An toàn thông tin**  
-> **Trạng thái:** Hoàn thành Phase 9 – Authentication, Authorization & User Management (156/156 Tests PASS)
+> **Nghiên cứu và xây dựng hệ thống giám sát, phát hiện hành vi bất thường trên website dựa trên phân tích nhật ký truy cập, tập trung vào Brute Force, SQL Injection, XSS và các yêu cầu HTTP bất thường.**  
+> Đồ án môn học: **Bảo mật và An toàn thông tin (BM&ATTT)**  
+> **Trạng thái:** Hoàn thiện toàn diện (Docker HTTPS + Adaptive Hybrid Defense + nopCommerce Session Context + Kali Enforcement Lab + Ablation v2)
+
+### 📚 Tài liệu cốt lõi
+- 📘 **[Lý thuyết Hoạt động & Kiến trúc Kỹ thuật (`THEORY_OF_OPERATION.md`)](./THEORY_OF_OPERATION.md)**: Kiến trúc Microservices & Docker HTTPS, 3 mô hình tích hợp, tầng chuẩn hóa chống né tránh, 8 bộ dò luật, Isolation Forest (11 đặc trưng), phân tích phiên ngữ cảnh nopCommerce (`progress`/`timed`/`sequence`/`count`), công thức hợp lực Adaptive Hybrid, bảo mật RBAC và kết quả Ablation v2.
+- 🎬 **[Hướng dẫn Thực nghiệm & Demo Toàn diện (`DEMO_GUIDE.md`)](./DEMO_GUIDE.md)**: Demo 4 nhóm access logs (`demo-access-logs.js`), lộ trình thuyết trình 10–15 phút, Docker Labs, nopCommerce Sessions, Kali VMnet1 403 / DVWA High và bộ Q&A phản biện.
+- 🔒 **[Triển khai Docker HTTPS](./docs/setup/docker-https.md)** | 🛒 **[Thực nghiệm nopCommerce](./docs/setup/nopcommerce-benchmark.md)** | 🐉 **[Demo Kali Enforce 403](./docs/setup/kali-enforce.md)** | 📊 **[Báo cáo Ablation v2](./docs/advanced-defense/benchmark-v2.md)**
 
 ---
 
 ## 1. Project Description (Mô tả Đồ án)
-**SECURITY GUARD** là hệ thống giám sát và phát hiện sớm các hành vi truy cập bất thường, dấu hiệu quét lỗ hổng và tấn công mạng vào ứng dụng Web thông qua phân tích dữ liệu HTTP Request Logs.
+**SECURITY GUARD** phân tích nhật ký truy cập để trả lời ba câu hỏi: website ghi nhận hành vi gì, dấu hiệu nào khiến hệ thống cảnh báo và những request nào làm bằng chứng? Phạm vi nghiên cứu gồm bốn nhóm:
+
+| Nhóm | Dấu hiệu cần đánh giá trong nhật ký |
+|---|---|
+| Brute Force (dò mật khẩu) | Nhiều lần đăng nhập thất bại từ cùng nguồn trong một khoảng thời gian, khi website có ghi nhận kết quả đăng nhập. |
+| SQL Injection (SQLi) | Mẫu cú pháp SQL đáng ngờ trong đường dẫn hoặc tham số mà nhật ký thu thập được. |
+| Cross-Site Scripting (XSS) | Dấu hiệu chèn mã kịch bản trong dữ liệu yêu cầu được ghi nhận. |
+| Yêu cầu HTTP bất thường | Tần suất truy cập tăng đột biến hoặc chuỗi thao tác lặp theo phiên, chẳng hạn tìm kiếm luân phiên rồi mở sản phẩm trên nopCommerce. |
+
+**Đánh giá thực nghiệm.** Đối chiếu cảnh báo với dữ liệu có nhãn và các trường hợp truy cập bình thường. Báo cáo precision, recall và số cảnh báo nhầm cho từng nhóm; ghi rõ đơn vị đánh giá là request hay chuỗi sự kiện. Khi demo, dùng mã request hoặc mã phiên để đối chiếu thời điểm, dấu hiệu phát hiện và quyết định trên dashboard. Dấu hiệu SQLi hoặc XSS trong nhật ký chưa đủ để kết luận mã đã thực thi trên website. Chặn bằng Gateway ở chế độ ENFORCE là phần minh họa phản ứng sau phát hiện.
 
 Hệ thống được thiết kế theo kiến trúc Microservices hiện đại, tách biệt giữa ứng dụng mục tiêu (Web Application), tầng lưu vết (Logging System), cơ sở dữ liệu lưu trữ (PostgreSQL), động cơ phân tích (Detection Engine kết hợp Rule-Based và Machine Learning Isolation Forest), hệ thống cảnh báo & quản lý vòng đời (Alert Management) và bảng điều khiển trực quan thời gian thực (Real-time Dashboard).
 
@@ -182,21 +196,39 @@ CREATE INDEX IF NOT EXISTS idx_alerts_alert_type ON security_alerts(alert_type);
 
 ## 6. How to Start (Hướng dẫn Khởi chạy)
 
-### Khởi chạy trên Windows 11 Native
+### Triển khai bằng Docker HTTPS
+
+Xem [hướng dẫn Docker HTTPS](docs/setup/docker-https.md) để tạo secrets, khởi tạo
+quản trị viên và chạy stack chỉ mở TCP 443. Để đánh giá riêng giá trị của ML,
+xem [benchmark ablation hiện hành](docs/advanced-defense/benchmark-v2.md).
+
+| Dịch vụ | Địa chỉ trên máy chạy Docker | Cổng công bố |
+| --- | --- | --- |
+| Dashboard | [https://localhost/](https://localhost/) | `443/tcp` |
+| Web Application API | `https://localhost/api/…` qua Caddy, ví dụ `/api/auth/me` | Dùng chung `443/tcp` |
+| Monitoring Gateway | `https://gateway.localhost/site/<website-id>/` | Dùng chung `443/tcp` |
+| Detection Engine và PostgreSQL | Mạng Docker nội bộ | Không công bố |
+
+Mở URL với `https://` sau khi cài CA cục bộ của Caddy theo hướng dẫn ở trên.
+Caddy mặc định chỉ bind `127.0.0.1:443`.
+
+### Khởi chạy trực tiếp trên Windows (Native)
 ```cmd
-:: 1. Khởi chạy toàn bộ dịch vụ (Detection Engine, Web App, Dashboard)
+:: 1. Khởi chạy Detection Engine, Web App, Dashboard và Gateway
 scripts\start\start-all.bat
 
 :: 2. Dừng toàn bộ dịch vụ
 scripts\stop\stop-all.bat
 ```
 
-### Các cổng dịch vụ:
+#### Các cổng khi chạy trực tiếp trên Windows
+
 | Dịch vụ | URL | Cổng |
 | :--- | :--- | :--- |
 | **Web Application** | `http://localhost:3000` | `3000` |
 | **Detection Engine** | `http://localhost:5000/docs` | `5000` |
 | **Security Dashboard** | `http://localhost:5173` | `5173` |
+| **Monitoring Gateway** | `http://localhost:8080` | `8080` |
 | **PostgreSQL Database** | `localhost:5432` | `5432` |
 
 ---

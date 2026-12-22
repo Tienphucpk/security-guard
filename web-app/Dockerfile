@@ -1,4 +1,4 @@
-FROM node:20-alpine
+FROM node:24-alpine
 
 WORKDIR /app
 
@@ -9,7 +9,10 @@ COPY package*.json ./
 RUN npm ci --only=production
 
 # Copy source code
-COPY . .
+COPY --chown=node:node src/ ./src/
+COPY --chown=node:node public/ ./public/
+RUN install -d -o node -g node /app/logs
+USER node
 
 # Expose HTTP port
 EXPOSE 3000

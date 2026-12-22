@@ -18,7 +18,7 @@ export default function UserManagementModal({ isOpen, onClose, currentAdminId })
     setLoading(true);
     setErrorMsg('');
     try {
-      const res = await fetch('http://localhost:3000/api/users', {
+      const res = await fetch('/api/users', {
         credentials: 'include'
       });
       if (res.ok) {
@@ -50,7 +50,7 @@ export default function UserManagementModal({ isOpen, onClose, currentAdminId })
     setCreating(true);
 
     try {
-      const res = await fetch('http://localhost:3000/api/users', {
+      const res = await fetch('/api/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -84,7 +84,7 @@ export default function UserManagementModal({ isOpen, onClose, currentAdminId })
     setErrorMsg('');
     setSuccessMsg('');
     try {
-      const res = await fetch(`http://localhost:3000/api/users/${user.id}/status`, {
+      const res = await fetch(`/api/users/${user.id}/status`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -108,7 +108,7 @@ export default function UserManagementModal({ isOpen, onClose, currentAdminId })
     setSuccessMsg('');
     const targetRole = user.role === 'ADMIN' ? 'ANALYST' : 'ADMIN';
     try {
-      const res = await fetch(`http://localhost:3000/api/users/${user.id}/role`, {
+      const res = await fetch(`/api/users/${user.id}/role`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',

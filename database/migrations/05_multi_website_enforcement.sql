@@ -61,11 +61,13 @@ CREATE TABLE IF NOT EXISTS monitored_websites (
 CREATE INDEX IF NOT EXISTS idx_monitored_websites_website_id ON monitored_websites(website_id);
 CREATE INDEX IF NOT EXISTS idx_monitored_websites_is_active ON monitored_websites(is_active);
 
--- Seed default demo websites if not exists
+-- The native lab seeds demo entries unless the deployment disables lab data.
 INSERT INTO monitored_websites (website_id, name, upstream_url, monitoring_mode, is_active, description)
-VALUES 
+SELECT * FROM (VALUES
     ('site_demo_node', 'Node.js Demo Shop', 'http://127.0.0.1:4001', 'MONITOR_ONLY', TRUE, 'Node.js Express E-Commerce & Blog application'),
     ('site_demo_python', 'Python Demo Portal', 'http://127.0.0.1:4002', 'MONITOR_ONLY', TRUE, 'Python FastAPI Corporate Directory & Portal service')
+) AS demo(website_id, name, upstream_url, monitoring_mode, is_active, description)
+WHERE current_setting('security_guard.seed_demo', true) IS DISTINCT FROM 'off'
 ON CONFLICT (website_id) DO NOTHING;
 
 -- 4. Table: enforcement_policies (Active Security Policies)

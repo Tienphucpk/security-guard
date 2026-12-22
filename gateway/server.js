@@ -8,30 +8,39 @@ const http = require('http');
 const https = require('https');
 const { URL } = require('url');
 const crypto = require('crypto');
+const dvwaFailures = require('./dvwaFailures');
 const path = require('path');
 
-// Import SSRF Validator
-let validateExternalUrl = null;
-try {
-  const ssrfModule = require('../web-app/src/services/ssrfValidator');
-  validateExternalUrl = ssrfModule.validateExternalUrl;
-} catch (e) {
-  // Fallback basic validator if loaded standalone
-  validateExternalUrl = async (u) => ({ valid: true });
-}
+const { validateExternalUrl } = require('../web-app/src/services/ssrfValidator');
+const { readSecret } = require('../web-app/src/utils/readSecret');
 
 const PORT = parseInt(process.env.GATEWAY_PORT || '8080', 10);
 const HOST = process.env.GATEWAY_HOST || '0.0.0.0';
 function getWebAppUrl() { return process.env.WEB_APP_URL || 'http://127.0.0.1:3000'; }
-const GATEWAY_SECRET = process.env.GATEWAY_SHARED_SECRET || 'secguard_gateway_internal_secret_2026';
+const GATEWAY_SECRET = readSecret('GATEWAY_SHARED_SECRET');
+const production = process.env.NODE_ENV === 'production';
+if (production && (!GATEWAY_SECRET || GATEWAY_SECRET.length < 32)) {
+  throw new Error('Configure a GATEWAY_SHARED_SECRET of at least 32 characters');
+}
 
 // Pre-approved Docker security labs (SSRF Boundary)
-const APPROVED_UPSTREAMS = {
+const APPROVED_UPSTREAMS = production ? {} : {
   'owasp_juice_shop': 'http://127.0.0.1:4101',
   'dvwa': 'http://127.0.0.1:4102',
   'owasp_webgoat': 'http://127.0.0.1:4103/WebGoat',
   'owasp_webwolf': 'http://127.0.0.1:9091/WebWolf'
 };
+
+const NOPCOMMERCE_SITE = 'nopcommerce_benchmark';
+const enforceLabs = new Map([
+  ['enforce.test', { id: 'enforce_lab', origin: 'http://enforce-site:80' }],
+  ['juice.test', { id: 'juice_kali_lab', origin: 'http://juice-origin:3000' }],
+  ['dvwa.test', { id: 'dvwa_kali_lab', origin: 'http://dvwa-origin:80' }]
+]);
+const reservedLabs = new Map([...enforceLabs].map(([host, lab]) => [lab.id, {host, ...lab}]));
+const NOPCOMMERCE_HOST = 'nopcommerce.localhost';
+const NOPCOMMERCE_URL = 'http://nopcommerce:80';
+const nopCommerceEnabled = process.env.ENABLE_NOPCOMMERCE_BENCHMARK === 'true';
 
 // In-memory cache for dynamic website registry
 const dynamicRegistryCache = new Map();
@@ -52,7 +61,7 @@ async function refreshRegistry() {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 1500);
     const res = await fetch(`${getWebAppUrl()}/api/websites`, {
-      headers: { 'X-Gateway-Secret': GATEWAY_SECRET },
+      headers: { 'X-Gateway-Secret': GATEWAY_SECRET || '' },
       signal: controller.signal
     }).catch(() => null);
     clearTimeout(timeoutId);
@@ -84,6 +93,20 @@ async function resolveUpstream(websiteId) {
   if (!websiteId) return null;
   const cleanId = String(websiteId).trim();
 
+  if (cleanId === NOPCOMMERCE_SITE) {
+    if (!nopCommerceEnabled) return null;
+    await refreshRegistry();
+    const site = dynamicRegistryCache.get(cleanId);
+    if (!site?.isActive || site.monitoringMode !== 'MONITOR_ONLY' ||
+        site.upstreamUrl !== NOPCOMMERCE_URL || site.integrationMethod !== 'REVERSE_PROXY') return null;
+    return {
+      websiteId: NOPCOMMERCE_SITE,
+      upstreamUrl: NOPCOMMERCE_URL,
+      isExternal: false,
+      integrationMethod: 'REVERSE_PROXY'
+    };
+  }
+
   // 1. Check hardcoded approved demo upstreams first
   if (APPROVED_UPSTREAMS[cleanId]) {
     return {
@@ -97,6 +120,10 @@ async function resolveUpstream(websiteId) {
   // 2. Check dynamic registry cache
   await refreshRegistry();
   const site = dynamicRegistryCache.get(cleanId);
+  const lab = reservedLabs.get(cleanId);
+  if (lab && (!site?.isActive || site.domain !== lab.host ||
+      site.monitoringMode !== 'ENFORCE' || site.upstreamUrl !== lab.origin ||
+      site.isExternal || site.integrationMethod !== 'REVERSE_PROXY')) return null;
   if (site && site.upstreamUrl) {
     return {
       websiteId: site.websiteId,
@@ -130,7 +157,7 @@ function sendIngestionEvent(eventData) {
     headers: {
       'Content-Type': 'application/json',
       'Content-Length': Buffer.byteLength(payload),
-      'X-Gateway-Secret': GATEWAY_SECRET
+      'X-Gateway-Secret': GATEWAY_SECRET || ''
     },
     timeout: 1500
   };
@@ -160,7 +187,7 @@ async function evaluateDecision(decisionData) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Gateway-Secret': GATEWAY_SECRET
+        'X-Gateway-Secret': GATEWAY_SECRET || ''
       },
       body: JSON.stringify(decisionData),
       signal: controller.signal
@@ -186,7 +213,8 @@ async function evaluateDecision(decisionData) {
 const server = http.createServer(async (req, res) => {
   const startTime = Date.now();
   const requestId = req.headers['x-request-id'] || `gw-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
-  const clientIp = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1').split(',')[0].trim();
+  const forwardedIp = process.env.TRUST_EDGE_PROXY === 'true' ? req.headers['x-forwarded-for'] : undefined;
+  const clientIp = forwardedIp?.split(',').at(-1).trim() || req.socket.remoteAddress || '127.0.0.1';
 
   // 1. Gateway Health Check Endpoint
   if (req.url === '/health' || req.url === '/gateway/health') {
@@ -201,13 +229,15 @@ const server = http.createServer(async (req, res) => {
   }
 
   // 2. Identify Target Website & Upstream URL
-  let websiteId = req.headers['x-website-id'];
+  const nopCommerceRequest = nopCommerceEnabled && req.headers.host?.toLowerCase() === NOPCOMMERCE_HOST;
+  const enforceLabRequest = enforceLabs.get(req.headers.host);
+  let websiteId = enforceLabRequest?.id || (nopCommerceRequest ? NOPCOMMERCE_SITE : req.headers['x-website-id']);
   let targetPath = req.url;
   let isPathPrefixRouting = false;
 
   // Path Prefix Routing: /site/:website_id/*
   const prefixMatch = req.url.match(/^\/site\/([a-zA-Z0-9_-]+)(\/.*|\?.*|$)/);
-  if (prefixMatch) {
+  if (prefixMatch && !nopCommerceRequest && !enforceLabRequest) {
     websiteId = prefixMatch[1];
     targetPath = prefixMatch[2] || '/';
     if (!targetPath.startsWith('/')) targetPath = '/' + targetPath;
@@ -246,7 +276,9 @@ const server = http.createServer(async (req, res) => {
     }));
   }
 
-  const upstreamInfo = await resolveUpstream(websiteId);
+  const upstreamInfo = (websiteId === NOPCOMMERCE_SITE && !nopCommerceRequest) || (reservedLabs.has(websiteId) && !enforceLabRequest)
+    ? null
+    : await resolveUpstream(websiteId);
   if (!upstreamInfo || !upstreamInfo.upstreamUrl) {
     res.writeHead(404, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({
@@ -278,7 +310,52 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  const upstreamBase = upstreamInfo.upstreamUrl;
+  const upstreamBase = new URL(upstreamInfo.upstreamUrl);
+  const basePath = upstreamBase.pathname.replace(/\/+$/, '');
+  const finalPath = basePath && !targetPath.startsWith(basePath)
+    ? basePath + (targetPath.startsWith('/') ? targetPath : '/' + targetPath)
+    : targetPath;
+  let upstreamUrl;
+  try {
+    upstreamUrl = new URL(finalPath, upstreamBase.origin);
+  } catch {
+    res.writeHead(400);
+    return res.end('Invalid request path');
+  }
+  if (upstreamUrl.origin !== upstreamBase.origin) {
+    res.writeHead(400);
+    return res.end('Invalid request path');
+  }
+
+  const browserNavigation = !req.headers['sec-fetch-dest'] || req.headers['sec-fetch-dest'] === 'document';
+  const dvwaForm = websiteId === 'dvwa_kali_lab' &&
+    /^\/vulnerabilities\/brute(?:\/index\.php|\/)?$/.test(upstreamUrl.pathname);
+  const dvwaAttempt = dvwaForm && (upstreamUrl.searchParams.has('Login') || req.method === 'POST');
+  // Keep credentials and form tokens out of telemetry, redirects' referers and block responses.
+  const auditPath = dvwaForm ? upstreamUrl.pathname : targetPath;
+  const catalogNavigation = nopCommerceRequest && req.method === 'GET' && browserNavigation &&
+    /^\/[a-z0-9-]+\/?$/i.test(upstreamUrl.pathname);
+  const sessionCookieName = '__Host-sg-nop-session';
+  const cookies = (req.headers.cookie || '').split(';').map(value => value.trim()).filter(Boolean);
+  const marker = cookies.find(value => value.startsWith(sessionCookieName + '='))?.slice(sessionCookieName.length + 1);
+  const validMarker = /^[a-f0-9]{32}$/.test(marker || '');
+  const sessionToken = catalogNavigation ? (validMarker ? marker : crypto.randomBytes(16).toString('hex')) : null;
+  const sessionId = sessionToken
+    ? crypto.createHmac('sha256', GATEWAY_SECRET).update(websiteId + ':' + sessionToken).digest('hex')
+    : null;
+  const operationType = sessionId && /^\/search\/?$/i.test(upstreamUrl.pathname) ? 'search' : null;
+  const keyword = operationType === 'search'
+    ? (upstreamUrl.searchParams.get('q') || '').normalize('NFKC').trim().toLowerCase().replace(/\s+/gu, ' ')
+    : '';
+  const catalogKeywordId = keyword
+    ? crypto.createHmac('sha256', GATEWAY_SECRET).update('catalog-keyword:' + sessionId + ':' + keyword).digest('hex')
+    : null;
+  const telemetryHeaders = { ...req.headers };
+  if (nopCommerceRequest || enforceLabRequest) {
+    delete telemetryHeaders.cookie;
+    delete telemetryHeaders.authorization;
+    delete telemetryHeaders.referer;
+  }
 
   // 3. Buffer Request Body (up to 1MB limit)
   const chunks = [];
@@ -309,17 +386,34 @@ const server = http.createServer(async (req, res) => {
     }
 
     // 4. Request Enforcement Decision from Policy Engine
-    const decision = await evaluateDecision({
+    const dvwaSqlInput = websiteId === 'dvwa_kali_lab' && req.method === 'POST' &&
+      upstreamUrl.pathname === '/vulnerabilities/sqli/session-input.php' &&
+      req.headers['content-type']?.split(';')[0].trim() === 'application/x-www-form-urlencoded';
+    const inspectionBody = dvwaSqlInput
+      ? { id: new URLSearchParams(bodyBuffer.toString('utf8')).getAll('id').at(-1) || '' }
+      : enforceLabRequest ? null : bodySnippet;
+    const triggerId = dvwaAttempt && dvwaFailures.activeTrigger(clientIp);
+    const decision = triggerId ? {
+      action: 'BLOCK', mode: 'ENFORCE', matchedRule: 'RULE-BF-001', riskScore: 70,
+      reason: 'Tạm chặn xác thực trong 5 phút sau lần thất bại thứ 5 · Request ID: ' + triggerId
+    } : await evaluateDecision({
       website_id: websiteId,
       request_id: requestId,
+      session_id: sessionId,
+      operation_type: operationType,
+      catalog_keyword_id: catalogKeywordId,
       ip: clientIp,
       method: req.method,
-      path: targetPath,
-      headers: req.headers,
-      body: bodySnippet
+      path: auditPath,
+      headers: telemetryHeaders,
+      body: inspectionBody
     });
 
     const isBlocked = decision.action === 'BLOCK';
+    if (enforceLabRequest && (decision.mode !== 'ENFORCE' || decision.degraded && !isBlocked)) {
+      res.writeHead(503, { 'X-Request-Id': requestId });
+      return res.end('Enforcement unavailable');
+    }
 
     // 5. Active Enforcement: If BLOCKED, reject request with 403 Forbidden
     if (isBlocked) {
@@ -333,7 +427,8 @@ const server = http.createServer(async (req, res) => {
         source_id: websiteId,
         timestamp: new Date().toISOString(),
         method: req.method,
-        path: targetPath,
+        path: auditPath,
+        dvwa_trigger_id: triggerId || undefined,
         source_ip: clientIp,
         status_code: 403,
         response_time_ms: responseTime,
@@ -354,24 +449,17 @@ const server = http.createServer(async (req, res) => {
         website_id: websiteId,
         request_id: requestId,
         client_ip: clientIp,
-        target_path: targetPath,
+        target_path: auditPath,
+        trigger_request_id: triggerId || undefined,
         reason: blockReason,
         mode: decision.mode || 'ENFORCE',
         matched_rule: decision.matchedRule || null,
+        risk_score: decision.riskScore,
         timestamp: new Date().toISOString()
       }, null, 2));
     }
 
     // 6. Forward Permitted Request to Approved Upstream
-    // Handle subpath upstreams (e.g., OWASP WebGoat on /WebGoat, WebWolf on /WebWolf)
-    const baseParsed = new URL(upstreamBase);
-    const basePath = (baseParsed.pathname || '').replace(/\/+$/, '');
-    let finalPath = targetPath;
-    if (basePath && basePath !== '/' && !finalPath.startsWith(basePath)) {
-      finalPath = basePath + (finalPath.startsWith('/') ? finalPath : '/' + finalPath);
-    }
-    const upstreamUrl = new URL(finalPath, baseParsed.origin);
-
     const upstreamOptions = {
       protocol: upstreamUrl.protocol,
       hostname: upstreamUrl.hostname,
@@ -380,14 +468,19 @@ const server = http.createServer(async (req, res) => {
       method: req.method,
       headers: {
         ...req.headers,
-        host: upstreamUrl.host,
+        host: enforceLabRequest ? req.headers.host : nopCommerceRequest ? NOPCOMMERCE_HOST : upstreamUrl.host,
         'x-forwarded-for': clientIp,
-        'x-forwarded-proto': 'http',
+        'x-forwarded-proto': nopCommerceRequest || enforceLabRequest ? 'https' : 'http',
         'x-request-id': requestId,
         'x-security-guard-monitored': 'true'
       },
-      timeout: 5000
+      timeout: dvwaForm ? 15000 : 5000
     };
+
+    if (nopCommerceRequest) {
+      upstreamOptions.headers.cookie = cookies.filter(value => !value.startsWith(sessionCookieName + '=')).join('; ');
+      if (sessionId && !operationType) upstreamOptions.headers['accept-encoding'] = 'identity';
+    }
 
     const clientLib = upstreamUrl.protocol === 'https:' ? https : http;
 
@@ -396,6 +489,12 @@ const server = http.createServer(async (req, res) => {
 
       // Copy and adjust upstream headers for client response
       const resHeaders = { ...upstreamRes.headers };
+      const fifthFailure = dvwaForm && upstreamRes.statusCode === 200 &&
+        resHeaders['x-sg-dvwa-high-auth'] === 'failure' &&
+        dvwaFailures.observeFailure(clientIp, requestId);
+      delete resHeaders['x-sg-dvwa-high-auth'];
+      if (dvwaForm) resHeaders['referrer-policy'] = 'no-referrer';
+      if (fifthFailure) resHeaders['x-security-guard-alert'] = 'RULE-BF-001';
 
       // Rewrite Location header for redirects (301, 302, 303, 307, 308)
       if (resHeaders.location && isPathPrefixRouting) {
@@ -433,30 +532,62 @@ const server = http.createServer(async (req, res) => {
         resHeaders['set-cookie'] = `secguard_site=${websiteId}; Path=/; SameSite=Lax`;
       }
 
+      if (sessionToken && !validMarker) {
+        resHeaders['set-cookie'] = [
+          ...(resHeaders['set-cookie'] || []),
+          `${sessionCookieName}=${sessionToken}; Path=/; Secure; HttpOnly; SameSite=Lax`
+        ];
+      }
       res.writeHead(upstreamRes.statusCode, {
         ...resHeaders,
         'X-Request-Id': requestId,
         'X-Security-Guard-Monitored': 'ACTIVE'
       });
 
-      upstreamRes.pipe(res);
-
-      // Submit telemetry event asynchronously
-      sendIngestionEvent({
+      const sendEvent = (completedOperation = null) => sendIngestionEvent({
         event_id: `evt-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
         request_id: requestId,
         source_id: websiteId,
+        session_id: sessionId,
+        operation_type: completedOperation,
+        ...(completedOperation === 'product_view' && {
+          catalog_product_id: crypto.createHmac('sha256', GATEWAY_SECRET)
+            .update('catalog-product:' + sessionId + ':' + upstreamUrl.pathname.toLowerCase().replace(/\/$/, ''))
+            .digest('hex')
+        }),
         timestamp: new Date().toISOString(),
         method: req.method,
-        path: targetPath,
+        path: auditPath,
+        dvwa_fifth_failure: fifthFailure || undefined,
         source_ip: clientIp,
         status_code: upstreamRes.statusCode,
         response_time_ms: responseTime,
         user_agent: req.headers['user-agent'] || 'unknown',
         blocked: false,
-        headers: req.headers,
-        body: bodySnippet
+        headers: telemetryHeaders,
+        body: enforceLabRequest ? null : bodySnippet
       });
+
+      const inspectProduct = sessionId && !operationType && upstreamRes.statusCode === 200 &&
+        /^text\/html(?:;|$)/i.test(upstreamRes.headers['content-type'] || '');
+      if (inspectProduct) {
+        // Inspect a bounded prefix alongside streaming to recognize real product pages.
+        const prefix = Buffer.alloc(96 * 1024);
+        let captured = 0;
+        upstreamRes.on('data', chunk => {
+          if (captured < prefix.length) captured += chunk.copy(prefix, captured);
+        });
+        upstreamRes.once('end', () => {
+          const html = prefix.toString('utf8', 0, captured);
+          const product = /<div\b[^>]*\bclass="[^"]*\bproduct-details-page\b[^"]*"/i.test(html);
+          sendEvent(product ? 'product_view' : null);
+        });
+      } else {
+        sendEvent();
+      }
+      upstreamRes.on('error', error => res.destroy(error));
+      res.once('close', () => { if (!res.writableFinished) upstreamRes.destroy(); });
+      upstreamRes.pipe(res);
     });
 
     proxyReq.on('timeout', () => {

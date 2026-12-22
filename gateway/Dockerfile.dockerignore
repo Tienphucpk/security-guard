@@ -1,0 +1,10 @@
+**
+!gateway/
+!gateway/server.js
+!gateway/dvwaFailures.js
+!web-app/
+!web-app/src/
+!web-app/src/services/
+!web-app/src/services/ssrfValidator.js
+!web-app/src/utils/
+!web-app/src/utils/readSecret.js

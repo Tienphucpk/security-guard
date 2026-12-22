@@ -76,6 +76,8 @@ CREATE TABLE IF NOT EXISTS detection_evidence (
     risk_score DOUBLE PRECISION NOT NULL DEFAULT 0.0,
     decision VARCHAR(20) NOT NULL DEFAULT 'ALLOW',
     decision_reason TEXT,
+    session_id VARCHAR(64),
+    operation_type VARCHAR(32),
     processing_time_ms DOUBLE PRECISION DEFAULT 0.0,
     CONSTRAINT chk_decision CHECK (decision IN ('ALLOW', 'MONITOR', 'BLOCK'))
 );
@@ -84,6 +86,9 @@ CREATE INDEX IF NOT EXISTS idx_detection_evidence_req_id ON detection_evidence(r
 CREATE INDEX IF NOT EXISTS idx_detection_evidence_website ON detection_evidence(website_id);
 CREATE INDEX IF NOT EXISTS idx_detection_evidence_decision ON detection_evidence(decision);
 CREATE INDEX IF NOT EXISTS idx_detection_evidence_time ON detection_evidence(timestamp DESC);
+ALTER TABLE detection_evidence ADD COLUMN IF NOT EXISTS session_id VARCHAR(64);
+ALTER TABLE detection_evidence ADD COLUMN IF NOT EXISTS operation_type VARCHAR(32);
+CREATE INDEX IF NOT EXISTS idx_detection_evidence_session ON detection_evidence(website_id, session_id, timestamp DESC);
 
 -- 3. Extend security_alerts with evidence link and adaptive risk fields
 DO $$

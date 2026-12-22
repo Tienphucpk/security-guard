@@ -11,7 +11,9 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy source code
+RUN useradd --create-home app
 COPY . .
+USER app
 
 # Expose port
 EXPOSE 5000

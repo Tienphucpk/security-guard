@@ -42,7 +42,7 @@ class BruteForceDetector(BaseDetectionRule):
         self.failure_status_codes = set(cfg.get("failure_status_codes", [401]))
 
         # In-memory sliding window history: ip -> list of timestamps
-        self.history: Dict[str, List[float]] = defaultdict(list)
+        self.history: Dict[tuple, List[float]] = defaultdict(list)
 
     def _parse_timestamp(self, ts_raw: Any) -> float:
         if isinstance(ts_raw, (int, float)):
@@ -75,14 +75,15 @@ class BruteForceDetector(BaseDetectionRule):
             return None
 
         req_time = self._parse_timestamp(log_entry.get("timestamp"))
+        key = (log_entry.get("websiteId", "default_web_app"), log_entry.get("analysisPhase", "access_log"), ip)
 
         # Prune expired timestamps for this IP
         current_history = [
-            t for t in self.history[ip]
+            t for t in self.history[key]
             if (req_time - t) <= self.window_seconds
         ]
         current_history.append(req_time)
-        self.history[ip] = current_history
+        self.history[key] = current_history
 
         if len(current_history) >= self.threshold:
             return {

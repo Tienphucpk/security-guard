@@ -1,0 +1,239 @@
+{
+  "href": "/build-your-own-computer",
+  "steps": "Strings are search terms. null is a product view. waitMs overrides the default 450 ms delay before each action.",
+  "labels": "Scripted user intent defines the labels. Fast manual retries and slow scripted repeats are intentional overlapping cases.",
+  "traces": [
+    {
+      "id": "x1",
+      "label": "benign",
+      "scenario": "manual_retry_with_reading",
+      "steps": [
+        "wireless mouse",
+        "Wireless Mouse",
+        "wireless mouse",
+        null
+      ],
+      "waitMs": [
+        450,
+        2300,
+        1100,
+        500
+      ]
+    },
+    {
+      "id": "x2",
+      "label": "anomaly",
+      "scenario": "scheduled_repeat",
+      "steps": [
+        "speaker",
+        " SPEAKER ",
+        "Speaker",
+        null
+      ]
+    },
+    {
+      "id": "x3",
+      "label": "benign",
+      "scenario": "varied_keyword_after_comparison",
+      "steps": [
+        "usb keyboard",
+        "usb keyboard",
+        "wired keyboard",
+        "usb keyboard",
+        null
+      ],
+      "waitMs": [
+        450,
+        1900,
+        650,
+        1750,
+        500
+      ]
+    },
+    {
+      "id": "x4",
+      "label": "anomaly",
+      "scenario": "repeating_search_with_diversion",
+      "steps": [
+        "speaker",
+        "speaker",
+        "headphones",
+        "speaker",
+        "speaker",
+        null
+      ]
+    },
+    {
+      "id": "x5",
+      "label": "benign",
+      "scenario": "browse_then_revisit",
+      "steps": [
+        "computer",
+        null,
+        "desktop",
+        null,
+        "computer",
+        null
+      ]
+    },
+    {
+      "id": "x6",
+      "label": "anomaly",
+      "scenario": "same_term_product_cycle",
+      "steps": [
+        "notebook",
+        null,
+        "notebook",
+        null,
+        "notebook",
+        null
+      ]
+    },
+    {
+      "id": "x7",
+      "label": "benign",
+      "scenario": "rapid_manual_refreshes",
+      "steps": [
+        "camera",
+        "camera",
+        "camera",
+        null
+      ]
+    },
+    {
+      "id": "x8",
+      "label": "anomaly",
+      "scenario": "product_view_interposed",
+      "steps": [
+        "printer",
+        "printer",
+        null,
+        "printer",
+        null
+      ]
+    },
+    {
+      "id": "y1",
+      "label": "benign",
+      "scenario": "manual_term_change_and_return",
+      "steps": [
+        "monitor",
+        "screen",
+        "monitor",
+        "monitor",
+        null
+      ],
+      "waitMs": [
+        450,
+        1000,
+        2300,
+        600,
+        450
+      ]
+    },
+    {
+      "id": "y2",
+      "label": "anomaly",
+      "scenario": "search_alternation",
+      "steps": [
+        "laptop",
+        "tablet",
+        "laptop",
+        "tablet",
+        null
+      ]
+    },
+    {
+      "id": "y3",
+      "label": "benign",
+      "scenario": "short_repeat_before_opening",
+      "steps": [
+        "phone",
+        "phone",
+        null
+      ]
+    },
+    {
+      "id": "y4",
+      "label": "anomaly",
+      "scenario": "low_speed_repetition",
+      "steps": [
+        "hard drive",
+        "hard drive",
+        "hard drive",
+        null
+      ],
+      "waitMs": [
+        450,
+        1800,
+        1850,
+        450
+      ]
+    },
+    {
+      "id": "y5",
+      "label": "benign",
+      "scenario": "read_and_resubmit",
+      "steps": [
+        "mouse",
+        "mouse",
+        "mouse",
+        null
+      ],
+      "waitMs": [
+        450,
+        1400,
+        2350,
+        450
+      ]
+    },
+    {
+      "id": "y6",
+      "label": "anomaly",
+      "scenario": "search_gap_with_normalized_term",
+      "steps": [
+        "desktop",
+        " Desktop ",
+        "computer",
+        "DESKTOP",
+        null
+      ]
+    },
+    {
+      "id": "y7",
+      "label": "benign",
+      "scenario": "manual_gap_with_product_view",
+      "steps": [
+        "printer",
+        "printer",
+        null,
+        "printer",
+        null
+      ],
+      "waitMs": [
+        450,
+        800,
+        450,
+        2300,
+        450
+      ]
+    },
+    {
+      "id": "y8",
+      "label": "anomaly",
+      "scenario": "loop_with_delayed_product_open",
+      "steps": [
+        "usb",
+        "usb",
+        "usb",
+        null
+      ],
+      "waitMs": [
+        450,
+        450,
+        450,
+        2950
+      ]
+    }
+  ]
+}

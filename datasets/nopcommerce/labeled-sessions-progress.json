@@ -1,0 +1,276 @@
+{
+  "href": "/build-your-own-computer",
+  "productPaths": [
+    "/build-your-own-computer",
+    "/apple-macbook-pro",
+    "/asus-laptop"
+  ],
+  "steps": "Search terms are strings without a leading slash. A listed path opens a real product page. waitMs is the requested delay before each action; otherwise 450 ms.",
+  "labels": "Intent is assigned by scenario. The benchmark deliberately includes three pairs of identical observed traces with opposite intent.",
+  "traces": [
+    {
+      "id": "x1",
+      "label": "benign",
+      "scenario": "quick_manual_resubmit",
+      "steps": [
+        "notebook",
+        "notebook",
+        "notebook",
+        "/build-your-own-computer"
+      ]
+    },
+    {
+      "id": "x2",
+      "label": "anomaly",
+      "scenario": "sustained_slow_search",
+      "steps": [
+        "printer",
+        "printer",
+        "printer",
+        "printer",
+        "printer",
+        "/build-your-own-computer"
+      ],
+      "waitMs": [
+        450,
+        2300,
+        2500,
+        2900,
+        3100,
+        4700
+      ]
+    },
+    {
+      "id": "x3",
+      "label": "benign",
+      "scenario": "compare_different_products",
+      "steps": [
+        "laptop",
+        "/apple-macbook-pro",
+        "laptop",
+        "/asus-laptop",
+        "laptop",
+        "/apple-macbook-pro"
+      ]
+    },
+    {
+      "id": "x4",
+      "label": "anomaly",
+      "scenario": "delayed_repeated_product_return",
+      "steps": [
+        "computer",
+        "computer",
+        "/build-your-own-computer",
+        "computer",
+        "computer",
+        "/build-your-own-computer"
+      ],
+      "waitMs": [
+        450,
+        2600,
+        4200,
+        3700,
+        2400,
+        4700
+      ]
+    },
+    {
+      "id": "x5",
+      "label": "benign",
+      "scenario": "quick_refinement_then_return",
+      "steps": [
+        "desktop",
+        "gaming desktop",
+        "desktop",
+        "desktop",
+        "/build-your-own-computer"
+      ]
+    },
+    {
+      "id": "x6",
+      "label": "anomaly",
+      "scenario": "keyword_alternation",
+      "steps": [
+        "laptop",
+        "notebook",
+        "laptop",
+        "notebook",
+        "/apple-macbook-pro"
+      ]
+    },
+    {
+      "id": "x7",
+      "label": "benign",
+      "scenario": "two_same_product_views",
+      "steps": [
+        "computer",
+        "/build-your-own-computer",
+        "computer",
+        "/build-your-own-computer"
+      ],
+      "waitMs": [
+        450,
+        500,
+        1800,
+        500
+      ]
+    },
+    {
+      "id": "x8",
+      "label": "anomaly",
+      "scenario": "isolated_slow_trace",
+      "steps": [
+        "camera",
+        "camera",
+        "camera",
+        "/build-your-own-computer"
+      ],
+      "waitMs": [
+        450,
+        2400,
+        2800,
+        4500
+      ]
+    },
+    {
+      "id": "y1",
+      "label": "benign",
+      "scenario": "quick_retries_before_comparison",
+      "steps": [
+        "laptop",
+        "laptop",
+        "laptop",
+        "/apple-macbook-pro",
+        "laptop",
+        "/asus-laptop"
+      ]
+    },
+    {
+      "id": "y2",
+      "label": "anomaly",
+      "scenario": "delayed_same_product_cycles",
+      "steps": [
+        "computer",
+        "/build-your-own-computer",
+        "computer",
+        "/build-your-own-computer",
+        "computer",
+        "/build-your-own-computer"
+      ],
+      "waitMs": [
+        450,
+        4500,
+        1800,
+        4300,
+        2300,
+        5300
+      ]
+    },
+    {
+      "id": "y3",
+      "label": "benign",
+      "scenario": "manual_returns_for_details",
+      "steps": [
+        "computer",
+        "/build-your-own-computer",
+        "computer",
+        "/build-your-own-computer",
+        "computer",
+        "/build-your-own-computer"
+      ],
+      "waitMs": [
+        450,
+        4500,
+        1800,
+        4300,
+        2300,
+        5300
+      ]
+    },
+    {
+      "id": "y4",
+      "label": "anomaly",
+      "scenario": "persistent_return_with_refinement",
+      "steps": [
+        "laptop",
+        "notebook",
+        "laptop",
+        "/apple-macbook-pro",
+        "laptop",
+        "laptop",
+        "/apple-macbook-pro"
+      ],
+      "waitMs": [
+        450,
+        2350,
+        2900,
+        4000,
+        3500,
+        2300,
+        3900
+      ]
+    },
+    {
+      "id": "y5",
+      "label": "benign",
+      "scenario": "varied_queries_and_products",
+      "steps": [
+        "notebook",
+        "/apple-macbook-pro",
+        "asus laptop",
+        "/asus-laptop",
+        "laptop",
+        "/apple-macbook-pro"
+      ]
+    },
+    {
+      "id": "y6",
+      "label": "anomaly",
+      "scenario": "quick_repetition_observational_pair",
+      "steps": [
+        "notebook",
+        "notebook",
+        "notebook",
+        "/build-your-own-computer"
+      ]
+    },
+    {
+      "id": "y7",
+      "label": "benign",
+      "scenario": "manual_slow_observational_pair",
+      "steps": [
+        "camera",
+        "camera",
+        "camera",
+        "/build-your-own-computer"
+      ],
+      "waitMs": [
+        450,
+        2400,
+        2800,
+        4500
+      ]
+    },
+    {
+      "id": "y8",
+      "label": "anomaly",
+      "scenario": "persistent_unbalanced_returns",
+      "steps": [
+        "desktop",
+        "desktop",
+        "desktop",
+        "/build-your-own-computer",
+        "desktop",
+        "/build-your-own-computer"
+      ],
+      "waitMs": [
+        450,
+        2400,
+        2900,
+        4200,
+        4500,
+        5100
+      ]
+    }
+  ]
+}

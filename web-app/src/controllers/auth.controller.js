@@ -449,7 +449,7 @@ const authController = {
       return res.status(200).json({
         status: 'success',
         message: 'Login successful',
-        sessionId: session.sessionId,
+        ...(isProd ? {} : { sessionId: session.sessionId }),
         user: {
           id: user.id,
           username: user.username,

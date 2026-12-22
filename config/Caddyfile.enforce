@@ -1,0 +1,18 @@
+{
+	admin off
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+	}
+}
+
+enforce.test, juice.test, dvwa.test {
+	tls internal
+	reverse_proxy gateway:8080 {
+		header_up Host {host}
+		header_up -X-Gateway-Secret
+		header_up -X-Website-Id
+		header_up -X-Request-Id
+		header_up X-Forwarded-For {remote_host}
+	}
+}

@@ -8,14 +8,8 @@ function requestLogger(req, res, next) {
   const startTime = Date.now();
 
   // Capture client IP and normalize IPv4-mapped IPv6 / proxies
-  const rawIp = (
-    req.headers['x-forwarded-for'] ||
-    req.socket.remoteAddress ||
-    req.ip ||
-    '127.0.0.1'
-  ).toString();
+  const clientIp = normalizeIp(req.ip || req.socket.remoteAddress || '127.0.0.1');
 
-  const clientIp = normalizeIp(rawIp);
 
   // Attach listener on response finish event
   res.on('finish', () => {

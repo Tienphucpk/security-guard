@@ -1,9 +1,14 @@
 const crypto = require('crypto');
+const { readSecret } = require('../utils/readSecret');
 
 const MAX_TIMESTAMP_SKEW_SEC = 300; // 5 minutes replay protection window
-const MASTER_VAULT_KEY = crypto.createHash('sha256')
-  .update(process.env.AGENT_VAULT_SECRET || process.env.GATEWAY_SHARED_SECRET || 'secguard_master_vault_key_2026')
-  .digest(); // 32 bytes for AES-256
+const vaultSecret = readSecret('AGENT_VAULT_SECRET');
+if (process.env.NODE_ENV === 'production' && (!vaultSecret || vaultSecret.length < 32)) {
+  throw new Error('Configure an AGENT_VAULT_SECRET of at least 32 characters');
+}
+const MASTER_VAULT_KEY = vaultSecret
+  ? crypto.createHash('sha256').update(vaultSecret).digest()
+  : crypto.randomBytes(32);
 
 /**
  * Encrypts a string using AES-256-GCM

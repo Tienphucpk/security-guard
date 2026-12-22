@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
+import NopCommerceSessions from './NopCommerceSessions';
 
 export default function AdaptiveDefenseSection({ currentUser, onActionMessage }) {
   const [evidenceList, setEvidenceList] = useState([]);
   const [loading, setLoading] = useState(false);
   const [filterDecision, setFilterDecision] = useState('');
+  const [requestId, setRequestId] = useState('');
   const [expandedId, setExpandedId] = useState(null);
   const [benchmarkModalOpen, setBenchmarkModalOpen] = useState(false);
   const [benchmarkTab, setBenchmarkTab] = useState('comparison');
@@ -11,8 +13,9 @@ export default function AdaptiveDefenseSection({ currentUser, onActionMessage })
   const fetchEvidence = async () => {
     setLoading(true);
     try {
-      const url = new URL('http://localhost:3000/api/monitoring/evidence');
+      const url = new URL('/api/monitoring/evidence', window.location.origin);
       url.searchParams.set('limit', '25');
+      if (requestId.trim()) url.searchParams.set('requestId', requestId.trim());
       if (filterDecision) {
         url.searchParams.set('decision', filterDecision);
       }
@@ -34,7 +37,7 @@ export default function AdaptiveDefenseSection({ currentUser, onActionMessage })
     fetchEvidence();
     const interval = setInterval(fetchEvidence, 12000);
     return () => clearInterval(interval);
-  }, [filterDecision]);
+  }, [filterDecision, requestId]);
 
   // Derived metrics from evidence
   const totalEvidence = evidenceList.length;
@@ -71,6 +74,8 @@ export default function AdaptiveDefenseSection({ currentUser, onActionMessage })
         </div>
       </div>
 
+      <NopCommerceSessions />
+
       {/* Metric Cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '1.25rem' }}>
         <div className="card stat-card" style={{ borderColor: 'rgba(56, 189, 248, 0.4)' }}>
@@ -106,6 +111,8 @@ export default function AdaptiveDefenseSection({ currentUser, onActionMessage })
           </h3>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <span style={{ fontSize: '0.85rem', color: '#94a3b8' }}>Lọc theo quyết định:</span>
+            <input className="form-input" aria-label="Tìm theo Request ID" placeholder="Dán Request ID"
+              maxLength={128} value={requestId} onChange={e => setRequestId(e.target.value)} />
             <select 
               value={filterDecision} 
               onChange={(e) => setFilterDecision(e.target.value)}
@@ -154,7 +161,7 @@ export default function AdaptiveDefenseSection({ currentUser, onActionMessage })
                           {item.timestamp ? new Date(item.timestamp).toLocaleTimeString('vi-VN') : '—'}
                         </td>
                         <td style={{ fontFamily: 'monospace', fontSize: '0.8rem', color: '#38bdf8' }}>
-                          {item.requestId ? item.requestId.slice(0, 16) : '—'}
+                          {item.requestId || '—'}
                         </td>
                         <td>
                           <span style={{ background: '#334155', padding: '2px 6px', borderRadius: '4px', fontSize: '0.75rem' }}>

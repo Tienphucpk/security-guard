@@ -2,6 +2,15 @@ import React, { useState, useEffect, useCallback } from 'react';
 
 export default function WebsiteMonitoringSection({ currentUser, onActionMessage }) {
   const [websites, setWebsites] = useState([]);
+  const [gatewayUrl, setGatewayUrl] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/ui-config', { signal: controller.signal })
+      .then(response => response.ok ? response.json() : {})
+      .then(config => setGatewayUrl(config.gatewayUrl || ''))
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
   const [audits, setAudits] = useState([]);
   const [loading, setLoading] = useState(false);
   const [selectedWebsite, setSelectedWebsite] = useState(null);
@@ -35,7 +44,7 @@ export default function WebsiteMonitoringSection({ currentUser, onActionMessage 
   // Fetch registered websites
   const fetchWebsites = useCallback(async () => {
     try {
-      const res = await fetch('http://localhost:3000/api/websites', {
+      const res = await fetch('/api/websites', {
         credentials: 'include'
       });
       if (res.ok) {
@@ -52,7 +61,7 @@ export default function WebsiteMonitoringSection({ currentUser, onActionMessage 
   // Fetch recent enforcement audits
   const fetchAudits = useCallback(async () => {
     try {
-      const res = await fetch('http://localhost:3000/api/websites/audit?limit=15', {
+      const res = await fetch('/api/websites/audit?limit=15', {
         credentials: 'include'
       });
       if (res.ok) {
@@ -70,7 +79,7 @@ export default function WebsiteMonitoringSection({ currentUser, onActionMessage 
   const fetchPolicies = useCallback(async (websiteId) => {
     setPoliciesLoading(true);
     try {
-      const res = await fetch(`http://localhost:3000/api/websites/${websiteId}/policies`, {
+      const res = await fetch(`/api/websites/${websiteId}/policies`, {
         credentials: 'include'
       });
       if (res.ok) {
@@ -98,7 +107,7 @@ export default function WebsiteMonitoringSection({ currentUser, onActionMessage 
   const handleToggleMode = async (website) => {
     const newMode = website.monitoringMode === 'ENFORCE' ? 'MONITOR_ONLY' : 'ENFORCE';
     try {
-      const res = await fetch(`http://localhost:3000/api/websites/${website.websiteId}`, {
+      const res = await fetch(`/api/websites/${website.websiteId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -123,7 +132,7 @@ export default function WebsiteMonitoringSection({ currentUser, onActionMessage 
   const handleVerify = async (website) => {
     setVerifyingId(website.websiteId);
     try {
-      const res = await fetch(`http://localhost:3000/api/websites/${website.websiteId}/verify`, {
+      const res = await fetch(`/api/websites/${website.websiteId}/verify`, {
         method: 'POST',
         credentials: 'include'
       });
@@ -150,7 +159,7 @@ export default function WebsiteMonitoringSection({ currentUser, onActionMessage 
       return;
     }
     try {
-      const res = await fetch(`http://localhost:3000/api/websites/${website.websiteId}/rotate-secret`, {
+      const res = await fetch(`/api/websites/${website.websiteId}/rotate-secret`, {
         method: 'POST',
         credentials: 'include'
       });
@@ -184,7 +193,7 @@ export default function WebsiteMonitoringSection({ currentUser, onActionMessage 
     }
 
     try {
-      const res = await fetch('http://localhost:3000/api/websites/external', {
+      const res = await fetch('/api/websites/external', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -240,7 +249,7 @@ export default function WebsiteMonitoringSection({ currentUser, onActionMessage 
     }
 
     try {
-      const res = await fetch(`http://localhost:3000/api/websites/${selectedWebsite.websiteId}/policies`, {
+      const res = await fetch(`/api/websites/${selectedWebsite.websiteId}/policies`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -268,7 +277,7 @@ export default function WebsiteMonitoringSection({ currentUser, onActionMessage 
   const handleDeletePolicy = async (policyId) => {
     if (!window.confirm(`Bạn có chắc muốn xóa chính sách #${policyId}?`)) return;
     try {
-      const res = await fetch(`http://localhost:3000/api/websites/${selectedWebsite.websiteId}/policies/${policyId}`, {
+      const res = await fetch(`/api/websites/${selectedWebsite.websiteId}/policies/${policyId}`, {
         method: 'DELETE',
         credentials: 'include'
       });
@@ -318,7 +327,7 @@ export default function WebsiteMonitoringSection({ currentUser, onActionMessage 
         </div>
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
           <span style={{ fontSize: '0.75rem', padding: '0.25rem 0.6rem', borderRadius: '4px', background: '#0284c722', color: '#38bdf8', border: '1px solid #0284c755' }}>
-            Gateway Proxy: <code>http://localhost:8080</code>
+            Gateway Proxy: <code>{gatewayUrl || "Unavailable"}</code>
           </span>
           {isAdmin && (
             <button
@@ -416,7 +425,7 @@ export default function WebsiteMonitoringSection({ currentUser, onActionMessage 
                   {site.integrationMethod === 'REVERSE_PROXY' && (
                     <div style={{ marginBottom: '0.2rem' }}>
                       <span style={{ color: '#64748b' }}>Gateway URL: </span>
-                      <code style={{ color: '#a78bfa' }}>http://localhost:8080/site/{site.websiteId}/</code>
+                      <code style={{ color: '#a78bfa' }}>{gatewayUrl}/site/{site.websiteId}/</code>
                     </div>
                   )}
                   <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '0.25rem' }}>
@@ -462,7 +471,7 @@ export default function WebsiteMonitoringSection({ currentUser, onActionMessage 
                 {site.upstreamUrl && (
                   <div style={{ display: 'flex', gap: '0.4rem', marginBottom: '0.65rem' }}>
                     <a
-                      href={`http://localhost:8080/site/${site.websiteId}/`}
+                      href={gatewayUrl ? `${gatewayUrl}/site/${site.websiteId}/` : undefined}
                       target="_blank"
                       rel="noopener noreferrer"
                       style={{

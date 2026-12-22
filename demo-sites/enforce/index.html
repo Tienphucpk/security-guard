@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Security Guard · Enforcement Lab</title>
+<main><h1>Enforcement Lab</h1>
+<p>Yêu cầu này đã qua Gateway và tới website.</p>
+<a href="/demo/high">Gửi yêu cầu kiểm thử HIGH</a>
+<h2>Brute Force</h2>
+<p>Mỗi lần bấm mô phỏng một lần đăng nhập thất bại. Gửi 5 lần trong 5 phút rồi đối chiếu mã request trên dashboard.</p>
+<button id="attempt" type="button">Gửi một lần đăng nhập thất bại</button>
+<ol id="results" aria-live="polite"></ol>
+</main>
+<script>
+const button = document.getElementById('attempt');
+button.addEventListener('click', async () => {
+  button.disabled = true;
+  const row = document.createElement('li');
+  try {
+    const response = await fetch('/demo/login-result', {method: 'POST', credentials: 'omit'});
+    const id = response.headers.get('X-Request-Id');
+    row.textContent = 'HTTP ' + response.status + ' · ' + (id || 'Thiếu mã request');
+  } catch {
+    row.textContent = 'Không nhận được phản hồi từ Gateway.';
+  } finally {
+    document.getElementById('results').append(row);
+    button.disabled = false;
+  }
+});
+</script>
+</html>

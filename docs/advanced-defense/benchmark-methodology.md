@@ -1,5 +1,7 @@
 # Benchmark Methodology & Experimental Setup
 
+> Historical protocol. Use the [paired ablation protocol](benchmark-v2.md) for current results.
+
 ## 1. Objective & Hypothesis
 The primary hypothesis of the SECURITY GUARD benchmark evaluation is:
 > *A synergistic Adaptive Hybrid model combining pre-inspection multi-encoding normalization, deterministic regex signatures, and unsupervised Isolation Forest anomaly scoring significantly outperforms both Rule-Based-Only and ML-Only systems in F1-score, evasion resistance, and false-positive suppression, while maintaining low overhead (< 3ms).*

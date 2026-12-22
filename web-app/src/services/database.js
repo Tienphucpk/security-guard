@@ -1,6 +1,8 @@
 const fs = require('fs');
 const path = require('path');
 const { Pool } = require('pg');
+const { readSecret } = require('../utils/readSecret');
+const { evaluateCatalogSequence, evaluateTimedCatalogSequence, evaluateCatalogProgress } = require('./catalogSequence');
 
 // Auto-load .env configuration in Node.js 20+
 try {
@@ -14,12 +16,16 @@ try {
 
 class DatabaseService {
   constructor() {
+    const password = readSecret('DATABASE_PASSWORD') || process.env.DB_PASSWORD;
+    if (process.env.NODE_ENV === 'production' && (!password || password === 'change_me')) {
+      throw new Error('Configure a PostgreSQL password for production');
+    }
     this.config = {
       host: process.env.DB_HOST || process.env.DATABASE_HOST || 'localhost',
       port: parseInt(process.env.DB_PORT || process.env.DATABASE_PORT || '5432', 10),
       database: process.env.DB_NAME || process.env.DATABASE_NAME || 'security_guard',
       user: process.env.DB_USER || process.env.DATABASE_USER || 'security_guard',
-      password: process.env.DB_PASSWORD || process.env.DATABASE_PASSWORD || 'change_me',
+      password,
       // Quick connection timeout so server never hangs if DB is down
       connectionTimeoutMillis: 2000,
       idleTimeoutMillis: 10000,
@@ -144,9 +150,11 @@ class DatabaseService {
         risk_score,
         decision,
         decision_reason,
-        processing_time_ms
+        processing_time_ms,
+        session_id,
+        operation_type
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
       RETURNING id
     `;
     const values = [
@@ -160,11 +168,16 @@ class DatabaseService {
       typeof evidenceData.mlThreshold === 'number' ? evidenceData.mlThreshold : (evidenceData.ml_threshold || 0.0),
       evidenceData.mlMode || evidenceData.ml_mode || 'shadow',
       JSON.stringify(evidenceData.matchedFeatures || evidenceData.matched_features || []),
-      JSON.stringify(evidenceData.evidence || {}),
+      JSON.stringify({
+        ...evidenceData.evidence,
+        ...(evidenceData.catalogKeywordId && { catalogKeywordId: evidenceData.catalogKeywordId })
+      }),
       parseFloat(evidenceData.riskScore || evidenceData.risk_score || 0.0),
       evidenceData.decision || 'ALLOW',
       evidenceData.decisionReason || evidenceData.decision_reason || 'Normal traffic',
-      parseFloat(evidenceData.processingTimeMs || evidenceData.processing_time_ms || 0.0)
+      parseFloat(evidenceData.processingTimeMs || evidenceData.processing_time_ms || 0.0),
+      evidenceData.sessionId || evidenceData.session_id || null,
+      evidenceData.operationType || evidenceData.operation_type || 'other'
     ];
 
     try {
@@ -177,17 +190,94 @@ class DatabaseService {
     }
   }
 
+  async attachDvwaFailure(requestId, logId, reason, event) {
+    await this.pool.query(
+      `UPDATE detection_evidence SET request_log_id=$2, decision='MONITOR',
+        decision_reason=$3, rule_matches=rule_matches || '["RULE-BF-001"]'::jsonb,
+        rule_severity='HIGH', risk_score=GREATEST(risk_score,70),
+        evidence=evidence || jsonb_build_object('authenticationOutcome',$4::jsonb)
+       WHERE website_id='dvwa_kali_lab' AND request_id=$1 AND decision <> 'BLOCK'`,
+      [requestId, logId, reason, JSON.stringify(event)]);
+  }
+
+  async recordCatalogProductView(websiteId, sessionId, requestId, requestLogId, productId) {
+    const windowSeconds = 45;
+    const searchThreshold = 4;
+    const enabled = process.env.NOPCOMMERCE_SESSION_ALERTS !== 'false';
+    const configuredModel = process.env.NOPCOMMERCE_SESSION_MODEL;
+    const model = ['count', 'sequence', 'timed'].includes(configuredModel) ? configuredModel : 'progress';
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [websiteId, sessionId]);
+      const match = await client.query(
+        `SELECT id, timestamp FROM detection_evidence
+         WHERE website_id = $1 AND session_id = $2 AND request_id = $3 AND operation_type = 'other'
+         ORDER BY id DESC LIMIT 1 FOR UPDATE`,
+        [websiteId, sessionId, requestId]
+      );
+      const current = match.rows[0];
+      if (current) {
+        const history = await client.query(
+          `SELECT operation_type, timestamp, keyword, product, alerted FROM (
+             SELECT DISTINCT ON (request_id) id, operation_type, timestamp, evidence ->> 'catalogKeywordId' AS keyword,
+                    evidence ->> 'catalogProductId' AS product,
+                    evidence #>> '{sessionBehavior,alerted}' = 'true' AS alerted
+             FROM detection_evidence
+             WHERE website_id = $1 AND session_id = $2 AND id < $3 AND operation_type IN ('search', 'product_view')
+               AND timestamp BETWEEN $4::timestamptz - make_interval(secs => $5) AND $4::timestamptz
+             ORDER BY request_id, id
+           ) AS events ORDER BY id`,
+          [websiteId, sessionId, current.id, current.timestamp, windowSeconds]
+        );
+        const searches = history.rows.filter(event => event.operation_type === 'search').length;
+        const alreadyAlerted = history.rows.some(event => event.alerted);
+        let sequence = null;
+        if (model === 'progress') sequence = evaluateCatalogProgress(history.rows, productId);
+        else if (model === 'timed') sequence = evaluateTimedCatalogSequence(history.rows, current.timestamp);
+        else if (model === 'sequence') sequence = evaluateCatalogSequence(history.rows);
+        const matched = sequence ? Boolean(sequence.pattern) : searches >= searchThreshold;
+        const alerted = enabled && matched && !alreadyAlerted;
+        const reason = sequence
+          ? sequence.reason
+          : `Có ${searches} lượt tìm kiếm trong ${windowSeconds} giây trước khi xem sản phẩm (ngưỡng ${searchThreshold}).`;
+        const sessionBehavior = { searches, windowSeconds, enabled, alerted, model, reason,
+          ...(sequence || { searchThreshold }) };
+        await client.query(
+          `UPDATE detection_evidence
+           SET operation_type = 'product_view',
+               request_log_id = COALESCE($2, request_log_id),
+               evidence = COALESCE(evidence, '{}'::jsonb) || $3::jsonb,
+               decision = CASE WHEN $4 AND decision = 'ALLOW' THEN 'MONITOR' ELSE decision END,
+               decision_reason = CASE WHEN $4 AND decision <> 'BLOCK' THEN $5 ELSE decision_reason END
+           WHERE id = $1`,
+          [current.id, requestLogId, JSON.stringify({ sessionBehavior, ...(productId && { catalogProductId: productId }) }), alerted, reason]
+        );
+      }
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   /**
    * Retrieves recent detection evidence records with optional filters
    * @param {Object} params
    * @returns {Promise<Array>}
    */
-  async getRecentDetectionEvidence({ limit = 50, websiteId = null, decision = null } = {}) {
+  async getRecentDetectionEvidence({ limit = 50, websiteId = null, decision = null, catalogFlow = false, sessionId, requestId } = {}) {
     const safeLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 50));
     const whereClauses = [];
     const values = [];
     let paramIndex = 1;
 
+    if (requestId) {
+      whereClauses.push(`request_id = $${paramIndex++}`);
+      values.push(requestId);
+    }
     if (websiteId) {
       whereClauses.push(`website_id = $${paramIndex++}`);
       values.push(websiteId.trim());
@@ -195,6 +285,14 @@ class DatabaseService {
     if (decision) {
       whereClauses.push(`decision = $${paramIndex++}`);
       values.push(decision.trim().toUpperCase());
+    }
+
+    if (catalogFlow) {
+      whereClauses.push("session_id IS NOT NULL AND operation_type IN ('search', 'product_view')");
+      if (sessionId) {
+        whereClauses.push(`session_id = $${paramIndex++}`);
+        values.push(sessionId);
+      }
     }
 
     const whereSQL = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
@@ -211,11 +309,13 @@ class DatabaseService {
         ml_threshold AS "mlThreshold",
         ml_mode AS "mlMode",
         matched_features AS "matchedFeatures",
-        evidence,
+        evidence - 'catalogKeywordId' - 'catalogProductId' AS evidence,
         risk_score AS "riskScore",
         decision,
         decision_reason AS "decisionReason",
-        processing_time_ms AS "processingTimeMs"
+        processing_time_ms AS "processingTimeMs",
+        session_id AS "sessionId",
+        operation_type AS "operationType"
       FROM detection_evidence
       ${whereSQL}
       ORDER BY id DESC
@@ -229,6 +329,7 @@ class DatabaseService {
       return res.rows;
     } catch (err) {
       console.warn('[DB ERROR] Failed to fetch detection evidence:', err.message);
+      if (catalogFlow) throw err;
       return [];
     }
   }
@@ -604,7 +705,7 @@ class DatabaseService {
     if (alert.requestLogId) {
       try {
         const logRes = await this.pool.query(
-          `SELECT id, timestamp, ip, method, url, status_code AS "statusCode", user_agent AS "userAgent", response_time_ms AS "responseTime"
+          `SELECT id, request_id AS "requestId", timestamp, ip, method, url, status_code AS "statusCode", user_agent AS "userAgent", response_time_ms AS "responseTime"
            FROM request_logs WHERE id = $1`,
           [alert.requestLogId]
         );
