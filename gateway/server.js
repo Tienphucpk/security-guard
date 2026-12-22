@@ -26,21 +26,14 @@ if (production && (!GATEWAY_SECRET || GATEWAY_SECRET.length < 32)) {
 // Pre-approved Docker security labs (SSRF Boundary)
 const APPROVED_UPSTREAMS = production ? {} : {
   'owasp_juice_shop': 'http://127.0.0.1:4101',
-  'dvwa': 'http://127.0.0.1:4102',
-  'owasp_webgoat': 'http://127.0.0.1:4103/WebGoat',
-  'owasp_webwolf': 'http://127.0.0.1:9091/WebWolf'
+  'dvwa': 'http://127.0.0.1:4102'
 };
 
-const NOPCOMMERCE_SITE = 'nopcommerce_benchmark';
 const enforceLabs = new Map([
-  ['enforce.test', { id: 'enforce_lab', origin: 'http://enforce-site:80' }],
   ['juice.test', { id: 'juice_kali_lab', origin: 'http://juice-origin:3000' }],
   ['dvwa.test', { id: 'dvwa_kali_lab', origin: 'http://dvwa-origin:80' }]
 ]);
 const reservedLabs = new Map([...enforceLabs].map(([host, lab]) => [lab.id, {host, ...lab}]));
-const NOPCOMMERCE_HOST = 'nopcommerce.localhost';
-const NOPCOMMERCE_URL = 'http://nopcommerce:80';
-const nopCommerceEnabled = process.env.ENABLE_NOPCOMMERCE_BENCHMARK === 'true';
 
 // In-memory cache for dynamic website registry
 const dynamicRegistryCache = new Map();
@@ -93,20 +86,6 @@ async function resolveUpstream(websiteId) {
   if (!websiteId) return null;
   const cleanId = String(websiteId).trim();
 
-  if (cleanId === NOPCOMMERCE_SITE) {
-    if (!nopCommerceEnabled) return null;
-    await refreshRegistry();
-    const site = dynamicRegistryCache.get(cleanId);
-    if (!site?.isActive || site.monitoringMode !== 'MONITOR_ONLY' ||
-        site.upstreamUrl !== NOPCOMMERCE_URL || site.integrationMethod !== 'REVERSE_PROXY') return null;
-    return {
-      websiteId: NOPCOMMERCE_SITE,
-      upstreamUrl: NOPCOMMERCE_URL,
-      isExternal: false,
-      integrationMethod: 'REVERSE_PROXY'
-    };
-  }
-
   // 1. Check hardcoded approved demo upstreams first
   if (APPROVED_UPSTREAMS[cleanId]) {
     return {
@@ -122,14 +101,15 @@ async function resolveUpstream(websiteId) {
   const site = dynamicRegistryCache.get(cleanId);
   const lab = reservedLabs.get(cleanId);
   if (lab && (!site?.isActive || site.domain !== lab.host ||
-      site.monitoringMode !== 'ENFORCE' || site.upstreamUrl !== lab.origin ||
+      !['ENFORCE', 'MONITOR_ONLY'].includes(site.monitoringMode) || site.upstreamUrl !== lab.origin ||
       site.isExternal || site.integrationMethod !== 'REVERSE_PROXY')) return null;
   if (site && site.upstreamUrl) {
     return {
       websiteId: site.websiteId,
       upstreamUrl: site.upstreamUrl,
       isExternal: Boolean(site.isExternal),
-      integrationMethod: site.integrationMethod || 'REVERSE_PROXY'
+      integrationMethod: site.integrationMethod || 'REVERSE_PROXY',
+      monitoringMode: site.monitoringMode || 'MONITOR_ONLY'
     };
   }
 
@@ -229,15 +209,14 @@ const server = http.createServer(async (req, res) => {
   }
 
   // 2. Identify Target Website & Upstream URL
-  const nopCommerceRequest = nopCommerceEnabled && req.headers.host?.toLowerCase() === NOPCOMMERCE_HOST;
   const enforceLabRequest = enforceLabs.get(req.headers.host);
-  let websiteId = enforceLabRequest?.id || (nopCommerceRequest ? NOPCOMMERCE_SITE : req.headers['x-website-id']);
+  let websiteId = enforceLabRequest?.id || req.headers['x-website-id'];
   let targetPath = req.url;
   let isPathPrefixRouting = false;
 
   // Path Prefix Routing: /site/:website_id/*
   const prefixMatch = req.url.match(/^\/site\/([a-zA-Z0-9_-]+)(\/.*|\?.*|$)/);
-  if (prefixMatch && !nopCommerceRequest && !enforceLabRequest) {
+  if (prefixMatch && !enforceLabRequest) {
     websiteId = prefixMatch[1];
     targetPath = prefixMatch[2] || '/';
     if (!targetPath.startsWith('/')) targetPath = '/' + targetPath;
@@ -272,11 +251,11 @@ const server = http.createServer(async (req, res) => {
     return res.end(JSON.stringify({
       error: 'Bad Request',
       message: 'Missing website identifier. Provide header X-Website-Id, Host domain, or use path prefix /site/:website_id/*',
-      hint: 'Available sites: owasp_juice_shop, dvwa, owasp_webgoat, owasp_webwolf'
+      hint: 'Available sites: owasp_juice_shop, dvwa'
     }));
   }
 
-  const upstreamInfo = (websiteId === NOPCOMMERCE_SITE && !nopCommerceRequest) || (reservedLabs.has(websiteId) && !enforceLabRequest)
+  const upstreamInfo = (reservedLabs.has(websiteId) && !enforceLabRequest)
     ? null
     : await resolveUpstream(websiteId);
   if (!upstreamInfo || !upstreamInfo.upstreamUrl) {
@@ -284,7 +263,7 @@ const server = http.createServer(async (req, res) => {
     return res.end(JSON.stringify({
       error: 'Not Found',
       message: `Unknown or unapproved website identifier '${websiteId}'`,
-      hint: 'Approved sites: owasp_juice_shop, dvwa, owasp_webgoat, owasp_webwolf'
+      hint: 'Approved sites: owasp_juice_shop, dvwa'
     }));
   }
 
@@ -333,25 +312,8 @@ const server = http.createServer(async (req, res) => {
   const dvwaAttempt = dvwaForm && (upstreamUrl.searchParams.has('Login') || req.method === 'POST');
   // Keep credentials and form tokens out of telemetry, redirects' referers and block responses.
   const auditPath = dvwaForm ? upstreamUrl.pathname : targetPath;
-  const catalogNavigation = nopCommerceRequest && req.method === 'GET' && browserNavigation &&
-    /^\/[a-z0-9-]+\/?$/i.test(upstreamUrl.pathname);
-  const sessionCookieName = '__Host-sg-nop-session';
-  const cookies = (req.headers.cookie || '').split(';').map(value => value.trim()).filter(Boolean);
-  const marker = cookies.find(value => value.startsWith(sessionCookieName + '='))?.slice(sessionCookieName.length + 1);
-  const validMarker = /^[a-f0-9]{32}$/.test(marker || '');
-  const sessionToken = catalogNavigation ? (validMarker ? marker : crypto.randomBytes(16).toString('hex')) : null;
-  const sessionId = sessionToken
-    ? crypto.createHmac('sha256', GATEWAY_SECRET).update(websiteId + ':' + sessionToken).digest('hex')
-    : null;
-  const operationType = sessionId && /^\/search\/?$/i.test(upstreamUrl.pathname) ? 'search' : null;
-  const keyword = operationType === 'search'
-    ? (upstreamUrl.searchParams.get('q') || '').normalize('NFKC').trim().toLowerCase().replace(/\s+/gu, ' ')
-    : '';
-  const catalogKeywordId = keyword
-    ? crypto.createHmac('sha256', GATEWAY_SECRET).update('catalog-keyword:' + sessionId + ':' + keyword).digest('hex')
-    : null;
   const telemetryHeaders = { ...req.headers };
-  if (nopCommerceRequest || enforceLabRequest) {
+  if (enforceLabRequest) {
     delete telemetryHeaders.cookie;
     delete telemetryHeaders.authorization;
     delete telemetryHeaders.referer;
@@ -392,16 +354,13 @@ const server = http.createServer(async (req, res) => {
     const inspectionBody = dvwaSqlInput
       ? { id: new URLSearchParams(bodyBuffer.toString('utf8')).getAll('id').at(-1) || '' }
       : enforceLabRequest ? null : bodySnippet;
-    const triggerId = dvwaAttempt && dvwaFailures.activeTrigger(clientIp);
+    const triggerId = dvwaAttempt && upstreamInfo.monitoringMode === 'ENFORCE' && dvwaFailures.activeTrigger(clientIp);
     const decision = triggerId ? {
       action: 'BLOCK', mode: 'ENFORCE', matchedRule: 'RULE-BF-001', riskScore: 70,
       reason: 'Tạm chặn xác thực trong 5 phút sau lần thất bại thứ 5 · Request ID: ' + triggerId
     } : await evaluateDecision({
       website_id: websiteId,
       request_id: requestId,
-      session_id: sessionId,
-      operation_type: operationType,
-      catalog_keyword_id: catalogKeywordId,
       ip: clientIp,
       method: req.method,
       path: auditPath,
@@ -410,7 +369,7 @@ const server = http.createServer(async (req, res) => {
     });
 
     const isBlocked = decision.action === 'BLOCK';
-    if (enforceLabRequest && (decision.mode !== 'ENFORCE' || decision.degraded && !isBlocked)) {
+    if (enforceLabRequest && decision.mode === 'ENFORCE' && decision.degraded && !isBlocked) {
       res.writeHead(503, { 'X-Request-Id': requestId });
       return res.end('Enforcement unavailable');
     }
@@ -468,19 +427,14 @@ const server = http.createServer(async (req, res) => {
       method: req.method,
       headers: {
         ...req.headers,
-        host: enforceLabRequest ? req.headers.host : nopCommerceRequest ? NOPCOMMERCE_HOST : upstreamUrl.host,
+        host: enforceLabRequest ? req.headers.host : upstreamUrl.host,
         'x-forwarded-for': clientIp,
-        'x-forwarded-proto': nopCommerceRequest || enforceLabRequest ? 'https' : 'http',
+        'x-forwarded-proto': enforceLabRequest ? 'https' : 'http',
         'x-request-id': requestId,
         'x-security-guard-monitored': 'true'
       },
       timeout: dvwaForm ? 15000 : 5000
     };
-
-    if (nopCommerceRequest) {
-      upstreamOptions.headers.cookie = cookies.filter(value => !value.startsWith(sessionCookieName + '=')).join('; ');
-      if (sessionId && !operationType) upstreamOptions.headers['accept-encoding'] = 'identity';
-    }
 
     const clientLib = upstreamUrl.protocol === 'https:' ? https : http;
 
@@ -532,29 +486,16 @@ const server = http.createServer(async (req, res) => {
         resHeaders['set-cookie'] = `secguard_site=${websiteId}; Path=/; SameSite=Lax`;
       }
 
-      if (sessionToken && !validMarker) {
-        resHeaders['set-cookie'] = [
-          ...(resHeaders['set-cookie'] || []),
-          `${sessionCookieName}=${sessionToken}; Path=/; Secure; HttpOnly; SameSite=Lax`
-        ];
-      }
       res.writeHead(upstreamRes.statusCode, {
         ...resHeaders,
         'X-Request-Id': requestId,
         'X-Security-Guard-Monitored': 'ACTIVE'
       });
 
-      const sendEvent = (completedOperation = null) => sendIngestionEvent({
+      sendIngestionEvent({
         event_id: `evt-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
         request_id: requestId,
         source_id: websiteId,
-        session_id: sessionId,
-        operation_type: completedOperation,
-        ...(completedOperation === 'product_view' && {
-          catalog_product_id: crypto.createHmac('sha256', GATEWAY_SECRET)
-            .update('catalog-product:' + sessionId + ':' + upstreamUrl.pathname.toLowerCase().replace(/\/$/, ''))
-            .digest('hex')
-        }),
         timestamp: new Date().toISOString(),
         method: req.method,
         path: auditPath,
@@ -567,24 +508,6 @@ const server = http.createServer(async (req, res) => {
         headers: telemetryHeaders,
         body: enforceLabRequest ? null : bodySnippet
       });
-
-      const inspectProduct = sessionId && !operationType && upstreamRes.statusCode === 200 &&
-        /^text\/html(?:;|$)/i.test(upstreamRes.headers['content-type'] || '');
-      if (inspectProduct) {
-        // Inspect a bounded prefix alongside streaming to recognize real product pages.
-        const prefix = Buffer.alloc(96 * 1024);
-        let captured = 0;
-        upstreamRes.on('data', chunk => {
-          if (captured < prefix.length) captured += chunk.copy(prefix, captured);
-        });
-        upstreamRes.once('end', () => {
-          const html = prefix.toString('utf8', 0, captured);
-          const product = /<div\b[^>]*\bclass="[^"]*\bproduct-details-page\b[^"]*"/i.test(html);
-          sendEvent(product ? 'product_view' : null);
-        });
-      } else {
-        sendEvent();
-      }
       upstreamRes.on('error', error => res.destroy(error));
       res.once('close', () => { if (!res.writableFinished) upstreamRes.destroy(); });
       upstreamRes.pipe(res);
@@ -625,8 +548,6 @@ if (require.main === module) {
     console.log(`  Docker Web Security Labs:`);
     console.log(`    - owasp_juice_shop -> http://127.0.0.1:4101`);
     console.log(`    - dvwa             -> http://127.0.0.1:4102`);
-    console.log(`    - owasp_webgoat    -> http://127.0.0.1:4103/WebGoat`);
-    console.log(`    - owasp_webwolf    -> http://127.0.0.1:9091/WebWolf`);
     console.log('===================================================');
   });
 }

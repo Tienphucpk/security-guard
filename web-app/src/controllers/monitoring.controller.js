@@ -75,16 +75,8 @@ class MonitoringController {
       });
     }
 
-    const sessionId = req.agent?.type === 'GATEWAY_CORE' && targetWebsiteId === 'nopcommerce_benchmark' &&
-      typeof req.body?.session_id === 'string' && /^[a-f0-9]{64}$/.test(req.body.session_id)
-      ? req.body.session_id : null;
     try {
       const decision = await policyEngine.evaluateDecision({
-        sessionId,
-        operationType: sessionId && req.body.operation_type === 'search' ? 'search' : null,
-        catalogKeywordId: sessionId && req.body.operation_type === 'search' &&
-          typeof req.body.catalog_keyword_id === 'string' && /^[a-f0-9]{64}$/.test(req.body.catalog_keyword_id)
-          ? req.body.catalog_keyword_id : null,
         websiteId: targetWebsiteId,
         requestId: requestId || request_id,
         ip: ip || req.ip || '127.0.0.1',
@@ -205,19 +197,6 @@ class MonitoringController {
       if (dbResult && dbResult.id) logId = dbResult.id;
     } catch (err) {
       console.warn('[INGEST DB WARN]', err.message);
-    }
-
-    if (req.agent?.type === 'GATEWAY_CORE' && website.websiteId === 'nopcommerce_benchmark' &&
-        body.operation_type === 'product_view' && statusCode === 200 &&
-        typeof body.session_id === 'string' && /^[a-f0-9]{64}$/.test(body.session_id) &&
-        typeof body.request_id === 'string' && website.monitoringMode === 'MONITOR_ONLY') {
-      try {
-        const productId = typeof body.catalog_product_id === 'string' && /^[a-f0-9]{64}$/.test(body.catalog_product_id)
-          ? body.catalog_product_id : null;
-        await db.recordCatalogProductView(website.websiteId, body.session_id, body.request_id, logId, productId);
-      } catch (error) {
-        console.warn('[SESSION EVIDENCE]', error.message);
-      }
     }
 
     // 2. Update website telemetry and health status in background
@@ -666,22 +645,16 @@ class MonitoringController {
    * GET /api/monitoring/evidence
    */
   async listEvidence(req, res) {
-    const { websiteId, decision, limit, flow, sessionId, requestId } = req.query;
+    const { websiteId, decision, limit, requestId } = req.query;
     if (requestId !== undefined && (typeof requestId !== 'string' || requestId.length > 128)) {
       return res.status(400).json({ status: 'error', message: 'Invalid request ID' });
-    }
-    const catalogFlow = flow === 'nopcommerce';
-    if (sessionId !== undefined && (!catalogFlow || typeof sessionId !== 'string' || !/^[a-f0-9]{64}$/.test(sessionId))) {
-      return res.status(400).json({ status: 'error', message: 'Invalid catalog session ID' });
     }
     try {
       const records = await db.getRecentDetectionEvidence({
         limit: parseInt(limit, 10) || 50,
-        websiteId: catalogFlow ? 'nopcommerce_benchmark' : websiteId || null,
+        websiteId: websiteId || null,
         decision: decision || null,
-        catalogFlow,
-        requestId,
-        sessionId
+        requestId
       });
       return res.status(200).json({ status: 'success', count: records.length, evidence: records });
     } catch (err) {

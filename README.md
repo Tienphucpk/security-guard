@@ -1,12 +1,12 @@
 # SECURITY GUARD
 > **Nghiên cứu và xây dựng hệ thống giám sát, phát hiện hành vi bất thường trên website dựa trên phân tích nhật ký truy cập, tập trung vào Brute Force, SQL Injection, XSS và các yêu cầu HTTP bất thường.**  
 > Đồ án môn học: **Bảo mật và An toàn thông tin (BM&ATTT)**  
-> **Trạng thái:** Hoàn thiện toàn diện (Docker HTTPS + Adaptive Hybrid Defense + nopCommerce Session Context + Kali Enforcement Lab + Ablation v2)
+> **Trạng thái:** Hoàn thiện toàn diện (Docker HTTPS + Adaptive Hybrid Defense + DVWA & OWASP Juice Shop Labs + Ablation v2)
 
 ### 📚 Tài liệu cốt lõi
-- 📘 **[Lý thuyết Hoạt động & Kiến trúc Kỹ thuật (`THEORY_OF_OPERATION.md`)](./THEORY_OF_OPERATION.md)**: Kiến trúc Microservices & Docker HTTPS, 3 mô hình tích hợp, tầng chuẩn hóa chống né tránh, 8 bộ dò luật, Isolation Forest (11 đặc trưng), phân tích phiên ngữ cảnh nopCommerce (`progress`/`timed`/`sequence`/`count`), công thức hợp lực Adaptive Hybrid, bảo mật RBAC và kết quả Ablation v2.
-- 🎬 **[Hướng dẫn Thực nghiệm & Demo Toàn diện (`DEMO_GUIDE.md`)](./DEMO_GUIDE.md)**: Demo 4 nhóm access logs (`demo-access-logs.js`), lộ trình thuyết trình 10–15 phút, Docker Labs, nopCommerce Sessions, Kali VMnet1 403 / DVWA High và bộ Q&A phản biện.
-- 🔒 **[Triển khai Docker HTTPS](./docs/setup/docker-https.md)** | 🛒 **[Thực nghiệm nopCommerce](./docs/setup/nopcommerce-benchmark.md)** | 🐉 **[Demo Kali Enforce 403](./docs/setup/kali-enforce.md)** | 📊 **[Báo cáo Ablation v2](./docs/advanced-defense/benchmark-v2.md)**
+- 📘 **[Lý thuyết Hoạt động & Kiến trúc Kỹ thuật (`THEORY_OF_OPERATION.md`)](./THEORY_OF_OPERATION.md)**: Kiến trúc Microservices & Docker HTTPS, 3 mô hình tích hợp, tầng chuẩn hóa chống né tránh, 6 bộ dò luật cho 4 nhóm trọng tâm, Isolation Forest (11 đặc trưng), cơ chế Brute Force DVWA High, công thức hợp lực Adaptive Hybrid, bảo mật RBAC và kết quả Ablation v2.
+- 🎬 **[Hướng dẫn Thực nghiệm & Demo Toàn diện (`DEMO_GUIDE.md`)](./DEMO_GUIDE.md)**: Demo 4 nhóm access logs (`demo-access-logs.js`), lộ trình thuyết trình 10–15 phút trên DVWA & Juice Shop, Kali VMnet1 403 / DVWA High và bộ Q&A phản biện.
+- 🔒 **[Triển khai Docker HTTPS](./docs/setup/docker-https.md)** | 🐉 **[Demo Kali Enforce 403](./docs/setup/kali-enforce.md)** | 📊 **[Báo cáo Ablation v2](./docs/advanced-defense/benchmark-v2.md)**
 
 ---
 

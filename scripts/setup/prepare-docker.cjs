@@ -5,7 +5,6 @@ const { join } = require('node:path');
 const directory = join(__dirname, '../../config/secrets');
 mkdirSync(directory, { recursive: true, mode: 0o700 });
 const secrets = ['database_password', 'database_app_password', 'gateway_shared_secret', 'agent_vault_secret'];
-if (process.argv.includes('--nopcommerce')) secrets.push('nopcommerce_database_password');
 for (const name of secrets) {
   const file = join(directory, name);
   try {

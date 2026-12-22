@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import NopCommerceSessions from './NopCommerceSessions';
 
 export default function AdaptiveDefenseSection({ currentUser, onActionMessage }) {
   const [evidenceList, setEvidenceList] = useState([]);
@@ -73,8 +72,6 @@ export default function AdaptiveDefenseSection({ currentUser, onActionMessage })
           </button>
         </div>
       </div>
-
-      <NopCommerceSessions />
 
       {/* Metric Cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '1.25rem' }}>
@@ -363,7 +360,7 @@ export default function AdaptiveDefenseSection({ currentUser, onActionMessage })
                       <td><strong>Tỷ lệ chặn thành công (ENFORCE)</strong></td>
                       <td>75.0%</td>
                       <td>N/A (Chỉ cảnh báo)</td>
-                      <td style={{ color: '#4ade80', fontWeight: 600 }}>78.0% (Chặn sạch SQLi, XSS, Path Trav)</td>
+                      <td style={{ color: '#4ade80', fontWeight: 600 }}>78.0% (Chặn sạch SQLi, XSS)</td>
                     </tr>
                   </tbody>
                 </table>
@@ -481,22 +478,6 @@ export default function AdaptiveDefenseSection({ currentUser, onActionMessage })
                       <td>64.0%</td>
                       <td style={{ color: '#4ade80', fontWeight: 600 }}>100.0%</td>
                       <td style={{ color: '#f87171', fontWeight: 600 }}>100.0%</td>
-                    </tr>
-                    <tr>
-                      <td><strong>Path Traversal</strong></td>
-                      <td>20</td>
-                      <td>100.0%</td>
-                      <td>35.0%</td>
-                      <td style={{ color: '#4ade80', fontWeight: 600 }}>100.0%</td>
-                      <td style={{ color: '#f87171', fontWeight: 600 }}>100.0%</td>
-                    </tr>
-                    <tr>
-                      <td><strong>Command Injection</strong></td>
-                      <td>15</td>
-                      <td>80.0%</td>
-                      <td>26.7%</td>
-                      <td style={{ color: '#4ade80', fontWeight: 600 }}>80.0%</td>
-                      <td style={{ color: '#f87171', fontWeight: 600 }}>80.0%</td>
                     </tr>
                     <tr>
                       <td><strong>Brute Force (Dò mật khẩu)</strong></td>

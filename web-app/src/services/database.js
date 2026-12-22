@@ -2,7 +2,6 @@ const fs = require('fs');
 const path = require('path');
 const { Pool } = require('pg');
 const { readSecret } = require('../utils/readSecret');
-const { evaluateCatalogSequence, evaluateTimedCatalogSequence, evaluateCatalogProgress } = require('./catalogSequence');
 
 // Auto-load .env configuration in Node.js 20+
 try {
@@ -198,69 +197,6 @@ class DatabaseService {
         evidence=evidence || jsonb_build_object('authenticationOutcome',$4::jsonb)
        WHERE website_id='dvwa_kali_lab' AND request_id=$1 AND decision <> 'BLOCK'`,
       [requestId, logId, reason, JSON.stringify(event)]);
-  }
-
-  async recordCatalogProductView(websiteId, sessionId, requestId, requestLogId, productId) {
-    const windowSeconds = 45;
-    const searchThreshold = 4;
-    const enabled = process.env.NOPCOMMERCE_SESSION_ALERTS !== 'false';
-    const configuredModel = process.env.NOPCOMMERCE_SESSION_MODEL;
-    const model = ['count', 'sequence', 'timed'].includes(configuredModel) ? configuredModel : 'progress';
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      await client.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [websiteId, sessionId]);
-      const match = await client.query(
-        `SELECT id, timestamp FROM detection_evidence
-         WHERE website_id = $1 AND session_id = $2 AND request_id = $3 AND operation_type = 'other'
-         ORDER BY id DESC LIMIT 1 FOR UPDATE`,
-        [websiteId, sessionId, requestId]
-      );
-      const current = match.rows[0];
-      if (current) {
-        const history = await client.query(
-          `SELECT operation_type, timestamp, keyword, product, alerted FROM (
-             SELECT DISTINCT ON (request_id) id, operation_type, timestamp, evidence ->> 'catalogKeywordId' AS keyword,
-                    evidence ->> 'catalogProductId' AS product,
-                    evidence #>> '{sessionBehavior,alerted}' = 'true' AS alerted
-             FROM detection_evidence
-             WHERE website_id = $1 AND session_id = $2 AND id < $3 AND operation_type IN ('search', 'product_view')
-               AND timestamp BETWEEN $4::timestamptz - make_interval(secs => $5) AND $4::timestamptz
-             ORDER BY request_id, id
-           ) AS events ORDER BY id`,
-          [websiteId, sessionId, current.id, current.timestamp, windowSeconds]
-        );
-        const searches = history.rows.filter(event => event.operation_type === 'search').length;
-        const alreadyAlerted = history.rows.some(event => event.alerted);
-        let sequence = null;
-        if (model === 'progress') sequence = evaluateCatalogProgress(history.rows, productId);
-        else if (model === 'timed') sequence = evaluateTimedCatalogSequence(history.rows, current.timestamp);
-        else if (model === 'sequence') sequence = evaluateCatalogSequence(history.rows);
-        const matched = sequence ? Boolean(sequence.pattern) : searches >= searchThreshold;
-        const alerted = enabled && matched && !alreadyAlerted;
-        const reason = sequence
-          ? sequence.reason
-          : `Có ${searches} lượt tìm kiếm trong ${windowSeconds} giây trước khi xem sản phẩm (ngưỡng ${searchThreshold}).`;
-        const sessionBehavior = { searches, windowSeconds, enabled, alerted, model, reason,
-          ...(sequence || { searchThreshold }) };
-        await client.query(
-          `UPDATE detection_evidence
-           SET operation_type = 'product_view',
-               request_log_id = COALESCE($2, request_log_id),
-               evidence = COALESCE(evidence, '{}'::jsonb) || $3::jsonb,
-               decision = CASE WHEN $4 AND decision = 'ALLOW' THEN 'MONITOR' ELSE decision END,
-               decision_reason = CASE WHEN $4 AND decision <> 'BLOCK' THEN $5 ELSE decision_reason END
-           WHERE id = $1`,
-          [current.id, requestLogId, JSON.stringify({ sessionBehavior, ...(productId && { catalogProductId: productId }) }), alerted, reason]
-        );
-      }
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
   }
 
   /**

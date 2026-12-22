@@ -15,8 +15,6 @@ from .detectors.abnormal_traffic import AbnormalTrafficDetector
 from .detectors.suspicious_url import SuspiciousUrlDetector
 from .detectors.sql_injection import SqlInjectionDetector
 from .detectors.xss import XssDetector
-from .detectors.path_traversal import PathTraversalDetector
-from .detectors.command_injection import CommandInjectionDetector
 
 
 class RuleEngine:
@@ -28,15 +26,13 @@ class RuleEngine:
         self._initialize_detectors()
 
     def _initialize_detectors(self):
-        """Khởi tạo danh sách các bộ dò luật"""
+        """Khởi tạo danh sách các bộ dò luật (4 nhóm trọng tâm: Brute Force, SQLi, XSS, Request bất thường)"""
         self.brute_force = BruteForceDetector()
         self.scanner = ScannerDetector()
         self.abnormal_traffic = AbnormalTrafficDetector()
         self.suspicious_url = SuspiciousUrlDetector()
         self.sql_injection = SqlInjectionDetector()
         self.xss = XssDetector()
-        self.path_traversal = PathTraversalDetector()
-        self.command_injection = CommandInjectionDetector()
 
         self.detectors = [
             self.brute_force,
@@ -44,9 +40,7 @@ class RuleEngine:
             self.abnormal_traffic,
             self.suspicious_url,
             self.sql_injection,
-            self.xss,
-            self.path_traversal,
-            self.command_injection
+            self.xss
         ]
 
     def reload_rules(self):

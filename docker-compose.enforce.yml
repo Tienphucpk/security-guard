@@ -1,4 +1,4 @@
-# Layer after docker-compose.yml and docker-compose.nopcommerce.yml.
+# Layer after docker-compose.yml for DVWA & OWASP Juice Shop Kali HTTPS labs.
 services:
   lab-edge:
     image: caddy:2-alpine
@@ -11,21 +11,11 @@ services:
     networks: [lab_edge]
     depends_on: [gateway]
 
-  enforce-site:
-    image: caddy:2-alpine
-    restart: unless-stopped
-    volumes:
-      - ./config/Caddyfile.enforce-origin:/etc/caddy/Caddyfile:ro
-      - ./demo-sites/enforce:/srv:ro
-    networks: [lab_origin]
-
   gateway:
-    networks: [lab_edge, lab_origin, juice_origin, dvwa_origin]
+    networks: [lab_edge, juice_origin, dvwa_origin]
     depends_on:
       enforce-register:
         condition: service_completed_successfully
-      enforce-site:
-        condition: service_started
 
   web-app:
     environment:
@@ -52,8 +42,6 @@ services:
 
 networks:
   lab_edge:
-  lab_origin:
-    internal: true
   juice_origin:
     internal: true
   dvwa_origin:

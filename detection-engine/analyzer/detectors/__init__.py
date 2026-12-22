@@ -7,8 +7,6 @@ from .abnormal_traffic import AbnormalTrafficDetector
 from .suspicious_url import SuspiciousUrlDetector
 from .sql_injection import SqlInjectionDetector
 from .xss import XssDetector
-from .path_traversal import PathTraversalDetector
-from .command_injection import CommandInjectionDetector
 
 __all__ = [
     "BruteForceDetector",
@@ -17,6 +15,4 @@ __all__ = [
     "SuspiciousUrlDetector",
     "SqlInjectionDetector",
     "XssDetector",
-    "PathTraversalDetector",
-    "CommandInjectionDetector",
 ]

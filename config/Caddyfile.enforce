@@ -6,7 +6,7 @@
 	}
 }
 
-enforce.test, juice.test, dvwa.test {
+juice.test, dvwa.test {
 	tls internal
 	reverse_proxy gateway:8080 {
 		header_up Host {host}

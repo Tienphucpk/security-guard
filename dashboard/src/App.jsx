@@ -889,7 +889,7 @@ export default function App() {
                 <span className="badge-tag" style={{ fontSize: '0.7rem' }}>Phase 8 Verified</span>
               </div>
               <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '0.2rem' }}>
-                8 Luật Chữ Ký (SQLi, XSS, Brute Force, Scanner, Traffic, Suspicious URL, Path Traversal, Command Injection) + Isolation Forest
+                6 Luật Chữ Ký (Brute Force, SQLi, XSS, Traffic bất thường, Scanner, Suspicious URL) + Isolation Forest
               </div>
             </div>
             <div style={{ display: 'flex', gap: '1.25rem', alignItems: 'center' }}>
@@ -1067,14 +1067,6 @@ export default function App() {
                           {type === 'ML_ANOMALY' ? (
                             <span className="badge-ml">
                               <span className="badge-ml-icon">🤖</span> ML_ANOMALY
-                            </span>
-                          ) : type === 'PATH_TRAVERSAL' ? (
-                            <span className="badge-trav">
-                              📁 PATH_TRAVERSAL
-                            </span>
-                          ) : type === 'COMMAND_INJECTION' ? (
-                            <span className="badge-cmdi">
-                              ⚡ COMMAND_INJECTION
                             </span>
                           ) : (
                             <span style={{ fontWeight: 600, color: '#f8fafc' }}>

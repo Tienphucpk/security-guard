@@ -63,29 +63,7 @@ class PolicyEngineService {
       });
     }
 
-    // 3. Path Traversal
-    if (/\.\.[\/\\]|%2e%2e[\/\\]|etc\/(passwd|shadow|hosts)|windows[\/\\]win\.ini|boot\.ini/i.test(text)) {
-      detections.push({
-        type: 'PATH_TRAVERSAL',
-        severity: 'HIGH',
-        score: 80,
-        reason: 'Directory traversal pattern detected: attempts to climb directory hierarchy',
-        rule_id: 'RULE-TRAV-001'
-      });
-    }
-
-    // 4. Command Injection
-    if (/(?:;|\||`|\$\()\s*(?:cat|ls|whoami|id|uname|nc|bash|sh|cmd|powershell)\b/i.test(text)) {
-      detections.push({
-        type: 'COMMAND_INJECTION',
-        severity: 'HIGH',
-        score: 85,
-        reason: 'OS command execution delimiter and system executable identified',
-        rule_id: 'RULE-CMD-001'
-      });
-    }
-
-    // 5. Abnormal User-Agent / Scanner
+    // 3. Abnormal User-Agent / Scanner
     if (/(?:sqlmap|nikto|nmap|acunetix|nessus|masscan)/i.test(userAgent)) {
       detections.push({
         type: 'SUSPICIOUS_SCANNER',
@@ -350,7 +328,7 @@ class PolicyEngineService {
     const processingTimeMs = Date.now() - startTime;
     const allDetections = detectionResult?.detections || [];
     const ruleDetections = allDetections.filter(d => d.type !== 'ML_ANOMALY');
-    if (process.env.ENABLE_ENFORCE_LAB_FIXTURE === 'true' && ['enforce_lab', 'juice_kali_lab', 'dvwa_kali_lab'].includes(websiteId) &&
+    if (process.env.ENABLE_ENFORCE_LAB_FIXTURE === 'true' && ['juice_kali_lab', 'dvwa_kali_lab'].includes(websiteId) &&
         method === 'GET' && path === '/demo/high') {
       ruleDetections.unshift({
         type: 'LAB_HIGH_MARKER', severity: 'HIGH',
